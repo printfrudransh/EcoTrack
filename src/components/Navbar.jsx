@@ -16,6 +16,7 @@ export default function Navbar({
     { name: 'Home', id: 'home' },
     { name: 'About', id: 'about' },
     { name: 'Features', id: 'features' },
+    { name: 'Dashboard', id: 'dashboard' },
     { name: 'Impact', id: 'impact' },
     { name: 'Contact', id: 'contact' },
   ];
@@ -101,12 +102,12 @@ export default function Navbar({
             )}
           </button>
 
-          {/* Sign Up Button (Lime-to-Mint Gradient Pill) */}
+          {/* Sign In / Demo Button (Lime-to-Mint Gradient Pill) */}
           <button
             onClick={onSignUpClick}
-            className="glow-btn-primary px-7 py-2.5 rounded-full font-semibold text-sm tracking-wide transition-all cursor-pointer font-['Outfit']"
+            className="glow-btn-primary px-6 py-2.5 rounded-full font-semibold text-sm tracking-wide transition-all cursor-pointer font-['Outfit']"
           >
-            Sign Up
+            Sign In / Demo
           </button>
         </div>
 
