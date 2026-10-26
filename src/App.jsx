@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import BackgroundEnvironment from './components/BackgroundEnvironment';
 import Navbar from './components/Navbar';
 import HeroSection from './components/HeroSection';
@@ -7,13 +7,75 @@ import LoginCard from './components/LoginCard';
 import Toast from './components/Toast';
 import FeatureModal from './components/FeatureModal';
 import AboutSection from './components/AboutSection';
-import { Leaf, TriangleAlert, Users, BarChart3, Mail, Heart } from 'lucide-react';
+import LoginPage from './components/LoginPage';
+import DashboardLayout from './components/DashboardLayout';
+import { getAuthState, logoutDemo } from './services/auth';
+import { Leaf, TriangleAlert, Users, BarChart3, Mail } from 'lucide-react';
 
 export default function App() {
+  // Authentication & Session
+  const [auth, setAuth] = useState(() => getAuthState());
+  
+  // Navigation View: 'home' | 'login' | 'dashboard'
+  const [currentView, setCurrentView] = useState(() => {
+    const hash = (window.location.hash || '').replace('#', '');
+    if (hash === 'dashboard') {
+      const initialAuth = getAuthState();
+      return initialAuth.isAuthenticated ? 'dashboard' : 'login';
+    }
+    if (hash === 'login') return 'login';
+    return 'home';
+  });
+
   const [activeNav, setActiveNav] = useState('home');
   const [isDarkMode, setIsDarkMode] = useState(true);
   const [toast, setToast] = useState(null);
   const [selectedFeature, setSelectedFeature] = useState(null);
+
+  // Sync hash with browser URL
+  useEffect(() => {
+    const handleHashChange = () => {
+      const hash = (window.location.hash || '').replace('#', '');
+      if (hash === 'dashboard') {
+        if (auth.isAuthenticated) {
+          setCurrentView('dashboard');
+        } else {
+          setCurrentView('login');
+          showToast({
+            type: 'info',
+            title: 'Protected Dashboard',
+            message: 'Please sign in with the demo admin account to access the dashboard.',
+          });
+        }
+      } else if (hash === 'login') {
+        setCurrentView('login');
+      } else if (hash === '' || hash === 'home') {
+        setCurrentView('home');
+      }
+    };
+
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, [auth.isAuthenticated]);
+
+  const navigateToView = (viewName) => {
+    if (viewName === 'dashboard' && !auth.isAuthenticated) {
+      setCurrentView('login');
+      window.location.hash = 'login';
+      showToast({
+        type: 'info',
+        title: 'Sign In Required',
+        message: 'Please sign in with the demo admin account to access the dashboard.',
+      });
+      return;
+    }
+
+    setCurrentView(viewName);
+    window.location.hash = viewName === 'home' ? '' : viewName;
+    if (viewName === 'home') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const showToast = ({ type, title, message }) => {
     setToast({ type, title, message });
@@ -22,15 +84,42 @@ export default function App() {
     }, 4500);
   };
 
+  const handleLoginSuccess = (userData) => {
+    setAuth({ isAuthenticated: true, user: userData });
+    setCurrentView('dashboard');
+    window.location.hash = 'dashboard';
+    showToast({
+      type: 'success',
+      title: 'Welcome, Demo Admin!',
+      message: 'Logged in successfully. Opening Activity Dashboard...',
+    });
+  };
+
+  const handleLogout = () => {
+    logoutDemo();
+    setAuth({ isAuthenticated: false, user: null });
+    setCurrentView('login');
+    window.location.hash = 'login';
+    showToast({
+      type: 'info',
+      title: 'Signed Out',
+      message: 'Demo session ended. Returned to login page.',
+    });
+  };
+
   const handleNavClick = (id) => {
     setActiveNav(id);
     if (id === 'home') {
+      if (currentView !== 'home') navigateToView('home');
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (id === 'dashboard') {
+      navigateToView('dashboard');
     } else if (id === 'about' || id === 'features') {
-      const el = document.getElementById('about');
-      if (el) {
-        el.scrollIntoView({ behavior: 'smooth' });
-      }
+      if (currentView !== 'home') navigateToView('home');
+      setTimeout(() => {
+        const el = document.getElementById('about');
+        if (el) el.scrollIntoView({ behavior: 'smooth' });
+      }, 50);
     } else if (id === 'impact') {
       setSelectedFeature({
         title: 'Global Impact Matrix',
@@ -44,14 +133,6 @@ export default function App() {
         description: 'Have questions or want to partner with us on local environmental conservation? Reach out to team@ecotrack.org.',
       });
     }
-  };
-
-  const handleSignUpClick = () => {
-    showToast({
-      type: 'info',
-      title: 'Get Started with EcoTrack',
-      message: 'Fill in your credentials on the login card to join the green movement!',
-    });
   };
 
   const handleFeatureSelect = (featureInput) => {
@@ -81,11 +162,6 @@ export default function App() {
         icon: BarChart3,
         description: 'Visualize your carbon offset score, community leaderboard rankings, and tangible environmental savings.',
       },
-      'Recycling Network': {
-        title: 'Circular Recycling Network',
-        icon: Leaf,
-        description: 'Connect with certified e-waste and plastics recyclers in your zip code to divert materials from landfills.',
-      },
     };
 
     setSelectedFeature(featureMap[featureInput] || {
@@ -95,19 +171,55 @@ export default function App() {
     });
   };
 
+  // 1. Render Protected Dashboard
+  if (currentView === 'dashboard') {
+    if (!auth.isAuthenticated) {
+      // Safety fallback
+      navigateToView('login');
+      return null;
+    }
+
+    return (
+      <div className="relative min-h-screen w-full bg-[#F8FAF7]">
+        <DashboardLayout
+          user={auth.user}
+          onLogout={handleLogout}
+          onNavigateToPublic={() => navigateToView('home')}
+          onToast={showToast}
+        />
+        <Toast toast={toast} onClose={() => setToast(null)} />
+      </div>
+    );
+  }
+
+  // 2. Render Login Page
+  if (currentView === 'login') {
+    return (
+      <div className="relative min-h-screen w-full">
+        <LoginPage
+          onLoginSuccess={handleLoginSuccess}
+          onNavigateToHome={() => navigateToView('home')}
+        />
+        <Toast toast={toast} onClose={() => setToast(null)} />
+      </div>
+    );
+  }
+
+  // 3. Render Public Website & About Section (Existing Homepage Intact)
   return (
     <div className={`relative min-h-screen w-full flex flex-col justify-between overflow-x-hidden ${isDarkMode ? 'dark' : 'nature-mode'}`}>
+      
       {/* 1. Transparent Sticky Top Navigation Bar */}
       <Navbar
         activeNav={activeNav}
         setActiveNav={setActiveNav}
         isDarkMode={isDarkMode}
         setIsDarkMode={setIsDarkMode}
-        onSignUpClick={handleSignUpClick}
+        onSignUpClick={() => navigateToView('login')}
         onNavigate={handleNavClick}
       />
 
-      {/* 2. Section 1: Hero Fullscreen Composition (Existing Homepage Kept 100% Intact) */}
+      {/* 2. Section 1: Hero Fullscreen Composition */}
       <div id="home" className="relative z-10 min-h-[calc(100vh-76px)] flex flex-col justify-center px-6 sm:px-10 lg:px-14 xl:px-20 max-w-[1600px] mx-auto w-full py-4 sm:py-6 overflow-hidden">
         {/* Fullscreen Dark Forest Atmosphere for Hero */}
         <BackgroundEnvironment />
@@ -118,11 +230,17 @@ export default function App() {
           {/* LEFT: Hero Content & Feature Buttons & Bottom Stats */}
           <div className="relative z-20 w-full lg:w-[44%] flex flex-col justify-center">
             <HeroSection
-              onFeatureClick={(btn) => setSelectedFeature(btn)}
+              onFeatureClick={(btn) => {
+                if (btn.title === 'Track Activities' || btn.id === 'activities') {
+                  navigateToView('dashboard');
+                } else {
+                  setSelectedFeature(btn);
+                }
+              }}
             />
           </div>
 
-          {/* CENTER: Glowing Animated Earth (Layered between hero & login card) */}
+          {/* CENTER: Glowing Animated Earth */}
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-10 overflow-visible lg:translate-x-[4%]">
             <div className="w-[340px] sm:w-[500px] md:w-[620px] lg:w-[760px] xl:w-[860px] pointer-events-auto">
               <AnimatedEarth onSelectFeature={handleFeatureSelect} />
@@ -131,17 +249,26 @@ export default function App() {
 
           {/* RIGHT: Glassmorphism Login Card */}
           <div className="relative z-30 w-full lg:w-[38%] flex justify-center lg:justify-end">
-            <LoginCard onToast={showToast} />
+            <LoginCard 
+              onToast={showToast} 
+              onLoginSuccess={handleLoginSuccess}
+            />
           </div>
 
         </div>
 
       </div>
 
-      {/* 4. Section 2: WHAT ECOTRACK DOES (New About & Feature Highlights Section) */}
-      <AboutSection onSelectFeature={handleFeatureSelect} />
+      {/* 3. Section 2: WHAT ECOTRACK DOES (About & Feature Highlights Section) */}
+      <AboutSection onSelectFeature={(featureObj) => {
+        if (featureObj?.title?.includes('Track Activities') || featureObj?.title?.includes('Track Environmental')) {
+          navigateToView('dashboard');
+        } else {
+          handleFeatureSelect(featureObj);
+        }
+      }} />
 
-      {/* 5. Minimalist Premium Footer */}
+      {/* 4. Minimalist Premium Footer */}
       <footer className="relative z-20 w-full border-t border-[#54F0AE]/20 bg-[#031611]/90 backdrop-blur-xl py-8 px-6 sm:px-12 text-center text-xs text-[#9EB3A8]">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
@@ -153,8 +280,8 @@ export default function App() {
           <div className="flex items-center gap-6">
             <button onClick={() => handleNavClick('home')} className="hover:text-white transition-colors cursor-pointer">Home</button>
             <button onClick={() => handleNavClick('about')} className="hover:text-white transition-colors cursor-pointer">About</button>
-            <button onClick={() => handleNavClick('features')} className="hover:text-white transition-colors cursor-pointer">Features</button>
-            <button onClick={() => handleNavClick('impact')} className="hover:text-white transition-colors cursor-pointer">Impact</button>
+            <button onClick={() => handleNavClick('dashboard')} className="hover:text-white transition-colors cursor-pointer text-[#54F0AE]">Activity Dashboard</button>
+            <button onClick={() => navigateToView('login')} className="hover:text-white transition-colors cursor-pointer">Sign In</button>
           </div>
           <div className="flex items-center gap-1">
             <span>Built with care for a greener future</span>
@@ -162,10 +289,10 @@ export default function App() {
         </div>
       </footer>
 
-      {/* 6. Interactive Toast Notifications */}
+      {/* 5. Interactive Toast Notifications */}
       <Toast toast={toast} onClose={() => setToast(null)} />
 
-      {/* 7. Feature Detail Modal */}
+      {/* 6. Feature Detail Modal */}
       <FeatureModal
         feature={selectedFeature}
         onClose={() => setSelectedFeature(null)}
@@ -173,4 +300,3 @@ export default function App() {
     </div>
   );
 }
-

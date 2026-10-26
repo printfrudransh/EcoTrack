@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Mail, Lock, Eye, EyeOff, ArrowRight, Check, AlertCircle, Sparkles } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
-export default function LoginCard({ onToast }) {
+export default function LoginCard({ onToast, onLoginSuccess }) {
   const [isSignUpMode, setIsSignUpMode] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -27,8 +27,8 @@ export default function LoginCard({ onToast }) {
     }
     if (!password) {
       errs.password = 'Password is required';
-    } else if (password.length < 6) {
-      errs.password = 'Password must be at least 6 characters';
+    } else if (password.length < 4) {
+      errs.password = 'Password must be at least 4 characters';
     }
     setErrors(errs);
     return Object.keys(errs).length === 0;
@@ -62,9 +62,17 @@ export default function LoginCard({ onToast }) {
         type: 'success',
         title: isSignUpMode ? 'Welcome to EcoTrack!' : 'Logged in successfully!',
         message: isSignUpMode 
-          ? `Welcome aboard, ${name || 'Eco Champion'}! (Demo only)`
-          : `Signed in as ${email}. Welcome back! (Demo only)`,
+          ? `Welcome aboard, ${name || 'Eco Champion'}! Redirecting to Dashboard...`
+          : `Signed in as ${email}. Welcome to EcoTrack Dashboard!`,
       });
+
+      if (onLoginSuccess) {
+        onLoginSuccess({
+          name: name || 'Demo Admin Presenter',
+          email: email,
+          role: 'Faculty / Admin Presenter',
+        });
+      }
     }, 600);
   };
 
