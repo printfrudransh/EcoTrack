@@ -10,12 +10,13 @@ import AboutSection from './components/AboutSection';
 import LoginPage from './components/LoginPage';
 import DashboardLayout from './components/DashboardLayout';
 import { getAuthState, logoutDemo } from './services/auth';
+import { getStoredTheme, setStoredTheme, applyThemeToDOM } from './services/theme';
 import { Leaf, TriangleAlert, Users, BarChart3, Mail } from 'lucide-react';
 
 export default function App() {
   // Authentication & Session
   const [auth, setAuth] = useState(() => getAuthState());
-  
+
   // Navigation View: 'home' | 'login' | 'dashboard'
   const [currentView, setCurrentView] = useState(() => {
     const hash = (window.location.hash || '').replace('#', '');
@@ -28,9 +29,29 @@ export default function App() {
   });
 
   const [activeNav, setActiveNav] = useState('home');
-  const [isDarkMode, setIsDarkMode] = useState(true);
+
+  // Theme Management (Light by default for first-time visitors, persisted in localStorage)
+  const [theme, setThemeState] = useState(() => getStoredTheme());
+  const isDarkMode = theme === 'dark';
+
   const [toast, setToast] = useState(null);
   const [selectedFeature, setSelectedFeature] = useState(null);
+
+  // Synchronize theme with DOM root class on load & change
+  useEffect(() => {
+    applyThemeToDOM(theme);
+  }, [theme]);
+
+  const handleToggleTheme = () => {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    setStoredTheme(nextTheme);
+    setThemeState(nextTheme);
+  };
+
+  const handleThemeChange = (newTheme) => {
+    const valid = setStoredTheme(newTheme);
+    setThemeState(valid);
+  };
 
   // Sync hash with browser URL
   useEffect(() => {
@@ -180,12 +201,17 @@ export default function App() {
     }
 
     return (
-      <div className="relative min-h-screen w-full bg-[#F8FAF7]">
+      <div className={`relative min-h-screen w-full transition-colors duration-200 ${
+        isDarkMode ? 'bg-[#0A1B14]' : 'bg-[#F8FAF7]'
+      }`}>
         <DashboardLayout
           user={auth.user}
           onLogout={handleLogout}
           onNavigateToPublic={() => navigateToView('home')}
           onToast={showToast}
+          isDarkMode={isDarkMode}
+          onToggleTheme={handleToggleTheme}
+          onThemeChange={handleThemeChange}
         />
         <Toast toast={toast} onClose={() => setToast(null)} />
       </div>
@@ -195,7 +221,9 @@ export default function App() {
   // 2. Render Login Page
   if (currentView === 'login') {
     return (
-      <div className="relative min-h-screen w-full">
+      <div className={`relative min-h-screen w-full transition-colors duration-200 ${
+        isDarkMode ? 'bg-[#0A1B14]' : 'bg-white'
+      }`}>
         <LoginPage
           onLoginSuccess={handleLoginSuccess}
           onNavigateToHome={() => navigateToView('home')}
@@ -208,13 +236,13 @@ export default function App() {
   // 3. Render Public Website & About Section (Existing Homepage Intact)
   return (
     <div className={`relative min-h-screen w-full flex flex-col justify-between overflow-x-hidden ${isDarkMode ? 'dark' : 'nature-mode'}`}>
-      
+
       {/* 1. Transparent Sticky Top Navigation Bar */}
       <Navbar
         activeNav={activeNav}
         setActiveNav={setActiveNav}
         isDarkMode={isDarkMode}
-        setIsDarkMode={setIsDarkMode}
+        setIsDarkMode={handleToggleTheme}
         onSignUpClick={() => navigateToView('login')}
         onNavigate={handleNavClick}
       />
@@ -223,10 +251,10 @@ export default function App() {
       <div id="home" className="relative z-10 min-h-[calc(100vh-76px)] flex flex-col justify-center px-6 sm:px-10 lg:px-14 xl:px-20 max-w-[1600px] mx-auto w-full py-4 sm:py-6 overflow-hidden">
         {/* Fullscreen Dark Forest Atmosphere for Hero */}
         <BackgroundEnvironment />
-        
+
         {/* Fullscreen Row: Hero Text & Stats (Left), Earth (Center/Back), Login Card (Right) */}
         <div className="relative flex-1 flex flex-col lg:flex-row items-center justify-between gap-8 lg:gap-4 my-auto">
-          
+
           {/* LEFT: Hero Content & Feature Buttons & Bottom Stats */}
           <div className="relative z-20 w-full lg:w-[44%] flex flex-col justify-center">
             <HeroSection
@@ -249,8 +277,8 @@ export default function App() {
 
           {/* RIGHT: Glassmorphism Login Card */}
           <div className="relative z-30 w-full lg:w-[38%] flex justify-center lg:justify-end">
-            <LoginCard 
-              onToast={showToast} 
+            <LoginCard
+              onToast={showToast}
               onLoginSuccess={handleLoginSuccess}
             />
           </div>

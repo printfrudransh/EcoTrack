@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  Leaf, 
-  ArrowRight, 
-  MoreVertical, 
-  CheckCircle2, 
-  Clock, 
-  AlertTriangle, 
+import {
+  Leaf,
+  ArrowRight,
+  MoreVertical,
+  CheckCircle2,
+  Clock,
+  AlertTriangle,
   XCircle,
   Calendar,
   Sparkles,
@@ -16,21 +16,23 @@ import {
   Bus,
   Recycle,
   Zap,
-  Users
+  Users,
+  BarChart2,
+  Trophy
 } from 'lucide-react';
-import { 
-  ACTIVITY_CATEGORIES, 
-  getStoredActivities, 
-  saveNewActivity 
+import {
+  ACTIVITY_CATEGORIES,
+  getStoredActivities,
+  saveNewActivity
 } from '../data/activitiesData';
 import campusHeaderImg from '../assets/campus-header.jpg';
 import CategoryActivityPicker from './CategoryActivityPicker';
 import ActivityFormPanel from './ActivityFormPanel';
 
-export default function TrackActivitiesDashboard({ onToast }) {
+export default function TrackActivitiesDashboard({ onToast, isDarkMode = false }) {
   const [categories] = useState(ACTIVITY_CATEGORIES);
   const [activitiesList, setActivitiesList] = useState([]);
-  
+
   // Interaction State
   const [selectedCategoryForPicker, setSelectedCategoryForPicker] = useState(null);
   const [activeFormCategory, setActiveFormCategory] = useState(null);
@@ -41,6 +43,13 @@ export default function TrackActivitiesDashboard({ onToast }) {
   useEffect(() => {
     setActivitiesList(getStoredActivities());
   }, []);
+
+  // Calculate dynamic stats
+  const totalActivitiesCount = activitiesList.length;
+  const totalEcoPoints = activitiesList.reduce((acc, curr) => {
+    const pts = parseInt((curr.points || '').replace('+', '').replace('—', '0'), 10);
+    return acc + (isNaN(pts) ? 0 : pts);
+  }, 0);
 
   // Step 1: User clicks a category card -> opens category picker
   const handleCategoryCardClick = (cat) => {
@@ -84,28 +93,44 @@ export default function TrackActivitiesDashboard({ onToast }) {
     switch (status) {
       case 'Approved':
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#EAF8EC] text-[#16A34A] border border-[#C6EED0]">
+          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
+            isDarkMode
+              ? 'bg-[#153A2A] text-[#4ADE80] border border-[#235841]'
+              : 'bg-[#EAF8EC] text-[#16A34A] border border-[#C6EED0]'
+          }`}>
             <CheckCircle2 className="w-3.5 h-3.5" />
             <span>Approved</span>
           </span>
         );
       case 'Pending':
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]">
+          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
+            isDarkMode
+              ? 'bg-[#3A2E12] text-[#FBBF24] border border-[#594314]'
+              : 'bg-[#FEF3C7] text-[#D97706] border border-[#FDE68A]'
+          }`}>
             <Clock className="w-3.5 h-3.5" />
             <span>Pending</span>
           </span>
         );
       case 'Rejected':
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-red-50 text-red-600 border border-red-200">
+          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
+            isDarkMode
+              ? 'bg-[#38161A] text-[#F87171] border border-[#592229]'
+              : 'bg-red-50 text-red-600 border border-red-200'
+          }`}>
             <XCircle className="w-3.5 h-3.5" />
             <span>Rejected</span>
           </span>
         );
       case 'Flagged':
         return (
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-orange-50 text-orange-600 border border-orange-200">
+          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
+            isDarkMode
+              ? 'bg-[#3A2315] text-[#FB923C] border border-[#59331C]'
+              : 'bg-orange-50 text-orange-600 border border-orange-200'
+          }`}>
             <AlertTriangle className="w-3.5 h-3.5" />
             <span>Flagged</span>
           </span>
@@ -143,39 +168,118 @@ export default function TrackActivitiesDashboard({ onToast }) {
 
   return (
     <div className="w-full font-['Plus_Jakarta_Sans',sans-serif]">
-      
+
       {/* Main Grid: Left Workspace & Optional Right Form Panel */}
       <div className={`grid grid-cols-1 ${activeFormCategory ? 'xl:grid-cols-12 gap-8' : 'gap-8'}`}>
-        
+
         {/* Left / Main Column */}
         <div className={`${activeFormCategory ? 'xl:col-span-7 2xl:col-span-8' : 'w-full'}`}>
-          
-          {/* Top Header with Campus Artwork */}
-          <div className="relative rounded-3xl overflow-hidden bg-white border border-[#E5E9E5] p-6 sm:p-8 mb-8 shadow-xs">
-            
+
+          {/* Top Header with Campus Artwork & Top Stat Cards (Screens 2 & 5) */}
+          <div className={`relative rounded-3xl overflow-hidden border p-6 sm:p-8 mb-8 shadow-xs transition-colors ${
+            isDarkMode
+              ? 'bg-[#122E23] border-[#1B4335]'
+              : 'bg-white border-[#E5E9E5]'
+          }`}>
+
             {/* Campus Header Watercolor Illustration Background */}
-            <div className="absolute top-0 right-0 bottom-0 w-full sm:w-[55%] pointer-events-none overflow-hidden opacity-85 sm:opacity-95">
-              <img 
-                src={campusHeaderImg} 
-                alt="College campus greenery illustration" 
+            <div className="absolute top-0 right-0 bottom-0 w-full sm:w-[50%] pointer-events-none overflow-hidden opacity-60 sm:opacity-85">
+              <img
+                src={campusHeaderImg}
+                alt="College campus greenery illustration"
                 className="w-full h-full object-cover object-right"
               />
               {/* Soft gradient blend from left */}
-              <div className="absolute inset-0 bg-gradient-to-r from-white via-white/80 sm:via-white/50 to-transparent" />
+              <div className={`absolute inset-0 ${
+                isDarkMode
+                  ? 'bg-gradient-to-r from-[#122E23] via-[#122E23]/90 sm:via-[#122E23]/70 to-transparent'
+                  : 'bg-gradient-to-r from-white via-white/80 sm:via-white/50 to-transparent'
+              }`} />
             </div>
 
-            <div className="relative z-10 max-w-lg">
-              <span className="text-[11px] font-bold text-[#16A34A] tracking-[0.25em] uppercase font-['Outfit'] block mb-2">
-                TRACK ENVIRONMENTAL ACTIVITIES
-              </span>
-              <h1 className="text-3xl sm:text-4xl lg:text-[44px] font-extrabold text-[#0F392B] font-['Outfit'] tracking-tight leading-[1.08] mb-3">
-                Small Actions.<br />
-                <span className="text-[#16A34A]">Big Change.</span>
-              </h1>
-              <div className="flex items-center gap-2 text-xs sm:text-sm text-[#475569] font-medium">
-                <Leaf className="w-4 h-4 text-[#16A34A] fill-[#16A34A]/20 flex-shrink-0" />
-                <span>Choose a category below to record your environmental actions.</span>
+            <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+
+              {/* Left Title */}
+              <div className="max-w-lg">
+                <span className="text-[11px] font-bold text-[#16A34A] tracking-[0.25em] uppercase font-['Outfit'] block mb-2">
+                  TRACK ENVIRONMENTAL ACTIVITIES
+                </span>
+                <h1 className={`text-3xl sm:text-4xl lg:text-[44px] font-extrabold font-['Outfit'] tracking-tight leading-[1.08] mb-3 ${
+                  isDarkMode ? 'text-[#ECFDF5]' : 'text-[#0F392B]'
+                }`}>
+                  Small Actions.<br />
+                  <span className="text-[#16A34A]">Big Change.</span>
+                </h1>
+                <div className={`flex items-center gap-2 text-xs sm:text-sm font-medium ${
+                  isDarkMode ? 'text-[#94A3B8]' : 'text-[#475569]'
+                }`}>
+                  <Leaf className="w-4 h-4 text-[#16A34A] fill-[#16A34A]/20 flex-shrink-0" />
+                  <span>Log your activities and help create a greener campus.</span>
+                </div>
               </div>
+
+              {/* Right Stat Pills (Screens 2 & 5 Match) */}
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 self-start lg:self-center">
+
+                {/* 1. Activities Logged */}
+                <div className={`px-4 py-3 rounded-2xl border flex items-center gap-3 shadow-2xs backdrop-blur-xs ${
+                  isDarkMode
+                    ? 'bg-[#0D231C]/90 border-[#1E4336]'
+                    : 'bg-white/95 border-gray-200/80'
+                }`}>
+                  <div className="w-9 h-9 rounded-xl bg-[#16A34A]/15 text-[#16A34A] flex items-center justify-center flex-shrink-0">
+                    <Leaf className="w-4 h-4 fill-[#16A34A]/30" />
+                  </div>
+                  <div>
+                    <span className={`text-lg font-black font-['Outfit'] block leading-none ${
+                      isDarkMode ? 'text-white' : 'text-[#0F392B]'
+                    }`}>
+                      {totalActivitiesCount}
+                    </span>
+                    <span className="text-[11px] text-gray-400 font-medium">Activities Logged</span>
+                  </div>
+                </div>
+
+                {/* 2. Eco Points */}
+                <div className={`px-4 py-3 rounded-2xl border flex items-center gap-3 shadow-2xs backdrop-blur-xs ${
+                  isDarkMode
+                    ? 'bg-[#0D231C]/90 border-[#1E4336]'
+                    : 'bg-white/95 border-gray-200/80'
+                }`}>
+                  <div className="w-9 h-9 rounded-xl bg-[#0284C7]/15 text-[#0284C7] flex items-center justify-center flex-shrink-0">
+                    <BarChart2 className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className={`text-lg font-black font-['Outfit'] block leading-none ${
+                      isDarkMode ? 'text-white' : 'text-[#0F392B]'
+                    }`}>
+                      {totalEcoPoints}
+                    </span>
+                    <span className="text-[11px] text-gray-400 font-medium">Eco Points</span>
+                  </div>
+                </div>
+
+                {/* 3. Campus Rank */}
+                <div className={`px-4 py-3 rounded-2xl border flex items-center gap-3 shadow-2xs backdrop-blur-xs ${
+                  isDarkMode
+                    ? 'bg-[#0D231C]/90 border-[#1E4336]'
+                    : 'bg-white/95 border-gray-200/80'
+                }`}>
+                  <div className="w-9 h-9 rounded-xl bg-[#D97706]/15 text-[#D97706] flex items-center justify-center flex-shrink-0">
+                    <Trophy className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className={`text-xs font-bold font-['Outfit'] block leading-tight ${
+                      isDarkMode ? 'text-white' : 'text-[#0F392B]'
+                    }`}>
+                      Not ranked
+                    </span>
+                    <span className="text-[11px] text-gray-400 font-medium">Campus Rank</span>
+                  </div>
+                </div>
+
+              </div>
+
             </div>
           </div>
 
@@ -183,12 +287,14 @@ export default function TrackActivitiesDashboard({ onToast }) {
           <div className="mb-10">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-[#0F392B] uppercase tracking-wider font-['Outfit']">
+                <span className={`text-sm font-bold uppercase tracking-wider font-['Outfit'] ${
+                  isDarkMode ? 'text-[#ECFDF5]' : 'text-[#0F392B]'
+                }`}>
                   Activity Categories
                 </span>
                 <span className="text-xs text-gray-400">({categories.length} available)</span>
               </div>
-              <span className="text-xs text-gray-500">
+              <span className="text-xs text-gray-400">
                 Click any card to select an activity
               </span>
             </div>
@@ -201,20 +307,28 @@ export default function TrackActivitiesDashboard({ onToast }) {
                   onClick={() => handleCategoryCardClick(cat)}
                   whileHover={{ y: -4 }}
                   whileTap={{ scale: 0.98 }}
-                  className={`relative rounded-3xl p-5 border cursor-pointer transition-all ${cat.bgClass} ${cat.borderClass} ${cat.cardBorderHover} shadow-xs hover:shadow-md flex flex-col justify-between overflow-hidden group`}
+                  className={`relative rounded-3xl p-5 border cursor-pointer transition-all ${
+                    isDarkMode
+                      ? 'bg-[#122E23] border-[#1B4335] hover:border-[#22C55E]/70 shadow-xs'
+                      : `${cat.bgClass} ${cat.borderClass} ${cat.cardBorderHover} shadow-xs hover:shadow-md`
+                  } flex flex-col justify-between overflow-hidden group`}
                 >
                   <div className="flex items-start justify-between gap-3 mb-3">
-                    <div className="w-16 h-16 rounded-2xl bg-white/80 p-2 border border-white flex items-center justify-center shadow-2xs group-hover:scale-105 transition-transform">
+                    <div className={`w-16 h-16 rounded-2xl p-2 border flex items-center justify-center shadow-2xs group-hover:scale-105 transition-transform ${
+                      isDarkMode ? 'bg-[#0D231C] border-[#1E4336]' : 'bg-white/80 border-white'
+                    }`}>
                       <img src={cat.image} alt={cat.title} className="w-full h-full object-contain" />
                     </div>
                   </div>
 
                   <div>
-                    <h3 className="text-base sm:text-lg font-bold text-[#0F392B] font-['Outfit'] mb-1 leading-snug">
+                    <h3 className={`text-base sm:text-lg font-bold font-['Outfit'] mb-1 leading-snug ${
+                      isDarkMode ? 'text-white' : 'text-[#0F392B]'
+                    }`}>
                       {cat.title}
                     </h3>
                     <div className="flex items-center justify-between mt-2">
-                      <span className="text-xs text-gray-500 font-medium">
+                      <span className="text-xs text-gray-400 font-medium">
                         {cat.badgeText}
                       </span>
                       <div className={`w-8 h-8 rounded-full ${cat.arrowBg} text-white flex items-center justify-center shadow-xs group-hover:scale-110 transition-transform`}>
@@ -234,20 +348,28 @@ export default function TrackActivitiesDashboard({ onToast }) {
                   onClick={() => handleCategoryCardClick(cat)}
                   whileHover={{ y: -4 }}
                   whileTap={{ scale: 0.98 }}
-                  className={`relative rounded-3xl p-5 border cursor-pointer transition-all ${cat.bgClass} ${cat.borderClass} ${cat.cardBorderHover} shadow-xs hover:shadow-md flex flex-col justify-between overflow-hidden group`}
+                  className={`relative rounded-3xl p-5 border cursor-pointer transition-all ${
+                    isDarkMode
+                      ? 'bg-[#122E23] border-[#1B4335] hover:border-[#22C55E]/70 shadow-xs'
+                      : `${cat.bgClass} ${cat.borderClass} ${cat.cardBorderHover} shadow-xs hover:shadow-md`
+                  } flex flex-col justify-between overflow-hidden group`}
                 >
                   <div className="flex items-start justify-between gap-3 mb-3">
-                    <div className="w-16 h-16 rounded-2xl bg-white/80 p-2 border border-white flex items-center justify-center shadow-2xs group-hover:scale-105 transition-transform">
+                    <div className={`w-16 h-16 rounded-2xl p-2 border flex items-center justify-center shadow-2xs group-hover:scale-105 transition-transform ${
+                      isDarkMode ? 'bg-[#0D231C] border-[#1E4336]' : 'bg-white/80 border-white'
+                    }`}>
                       <img src={cat.image} alt={cat.title} className="w-full h-full object-contain" />
                     </div>
                   </div>
 
                   <div>
-                    <h3 className="text-base sm:text-lg font-bold text-[#0F392B] font-['Outfit'] mb-1 leading-snug">
+                    <h3 className={`text-base sm:text-lg font-bold font-['Outfit'] mb-1 leading-snug ${
+                      isDarkMode ? 'text-white' : 'text-[#0F392B]'
+                    }`}>
                       {cat.title}
                     </h3>
                     <div className="flex items-center justify-between mt-2">
-                      <span className="text-xs text-gray-500 font-medium">
+                      <span className="text-xs text-gray-400 font-medium">
                         {cat.badgeText}
                       </span>
                       <div className={`w-8 h-8 rounded-full ${cat.arrowBg} text-white flex items-center justify-center shadow-xs group-hover:scale-110 transition-transform`}>
@@ -261,10 +383,16 @@ export default function TrackActivitiesDashboard({ onToast }) {
           </div>
 
           {/* Recent Activities Section */}
-          <div className="bg-white rounded-3xl border border-[#E5E9E5] p-6 shadow-xs">
+          <div className={`rounded-3xl border p-6 shadow-xs transition-colors ${
+            isDarkMode
+              ? 'bg-[#122E23] border-[#1B4335]'
+              : 'bg-white border-[#E5E9E5]'
+          }`}>
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h3 className="text-lg font-bold text-[#0F392B] font-['Outfit']">
+                <h3 className={`text-lg font-bold font-['Outfit'] ${
+                  isDarkMode ? 'text-[#ECFDF5]' : 'text-[#0F392B]'
+                }`}>
                   Recent Activities
                 </h3>
                 <span className="text-xs text-gray-400">
@@ -272,74 +400,107 @@ export default function TrackActivitiesDashboard({ onToast }) {
                 </span>
               </div>
 
-              <button
-                onClick={() => setShowViewAllModal(true)}
-                className="text-xs font-semibold text-[#16A34A] hover:text-[#0F392B] inline-flex items-center gap-1 cursor-pointer transition-colors"
-              >
-                <span>View All</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+              {activitiesList.length > 0 && (
+                <button
+                  onClick={() => setShowViewAllModal(true)}
+                  className="text-xs font-semibold text-[#16A34A] hover:text-[#0F392B] dark:hover:text-[#4ADE80] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <span>View All</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
-            {/* Activities Table */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead>
-                  <tr className="border-b border-gray-100 text-gray-400 text-[11px] font-semibold uppercase tracking-wider">
-                    <th className="pb-3 font-medium">Activity</th>
-                    <th className="pb-3 font-medium">Date</th>
-                    <th className="pb-3 font-medium">Quantity</th>
-                    <th className="pb-3 font-medium">Status</th>
-                    <th className="pb-3 font-medium">Points</th>
-                    <th className="pb-3 font-medium w-6"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50">
-                  {activitiesList.slice(0, 5).map((act) => (
-                    <tr key={act.id} className="hover:bg-gray-50/60 transition-colors">
-                      <td className="py-3.5 pr-3">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-center flex-shrink-0">
-                            {getActivityIcon(act.categoryId)}
-                          </div>
-                          <div>
-                            <span className="font-semibold text-gray-800 block truncate max-w-[200px] sm:max-w-[240px]">
-                              {act.activityName}
-                            </span>
-                            <span className="text-[10px] text-gray-400 block truncate">
-                              {act.categoryName}
-                            </span>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 text-gray-500 whitespace-nowrap">
-                        {act.date}
-                      </td>
-                      <td className="py-3.5 text-gray-700 font-medium whitespace-nowrap">
-                        {act.quantity}
-                      </td>
-                      <td className="py-3.5 whitespace-nowrap">
-                        {getStatusBadge(act.status)}
-                      </td>
-                      <td className="py-3.5 whitespace-nowrap">
-                        <div className="flex items-center gap-1 font-bold text-[#16A34A]">
-                          <span>{act.points}</span>
-                          {act.points !== '—' && <Leaf className="w-3.5 h-3.5 fill-[#16A34A]" />}
-                        </div>
-                      </td>
-                      <td className="py-3.5 text-gray-400 text-right">
-                        <button className="p-1 hover:text-gray-700 rounded-lg cursor-pointer">
-                          <MoreVertical className="w-4 h-4" />
-                        </button>
-                      </td>
+            {/* Activities Table or Clean Empty State (Screens 2 & 5) */}
+            {activitiesList.length === 0 ? (
+              <div className="py-12 flex flex-col items-center justify-center text-center">
+                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-3 ${
+                  isDarkMode ? 'bg-[#0D231C] text-[#22C55E]' : 'bg-[#EAF8EC] text-[#16A34A]'
+                }`}>
+                  <Leaf className="w-7 h-7" />
+                </div>
+                <h4 className={`text-base font-bold font-['Outfit'] mb-1 ${
+                  isDarkMode ? 'text-[#ECFDF5]' : 'text-[#0F392B]'
+                }`}>
+                  No activities yet
+                </h4>
+                <p className="text-xs text-gray-400 max-w-xs">
+                  Start logging your activities to see them here.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-100 dark:border-[#1E4336] text-gray-400 text-[11px] font-semibold uppercase tracking-wider">
+                      <th className="pb-3 font-medium">Activity</th>
+                      <th className="pb-3 font-medium">Date</th>
+                      <th className="pb-3 font-medium">Quantity</th>
+                      <th className="pb-3 font-medium">Status</th>
+                      <th className="pb-3 font-medium">Points</th>
+                      <th className="pb-3 font-medium w-6"></th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-gray-50 dark:divide-[#1A3D2F]">
+                    {activitiesList.slice(0, 5).map((act) => (
+                      <tr
+                        key={act.id}
+                        className={`transition-colors ${
+                          isDarkMode ? 'hover:bg-[#0D231C]/60' : 'hover:bg-gray-50/60'
+                        }`}
+                      >
+                        <td className="py-3.5 pr-3">
+                          <div className="flex items-center gap-2.5">
+                            <div className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 border ${
+                              isDarkMode ? 'bg-[#0D231C] border-[#1E4336]' : 'bg-gray-50 border-gray-100'
+                            }`}>
+                              {getActivityIcon(act.categoryId)}
+                            </div>
+                            <div>
+                              <span className={`font-semibold block truncate max-w-[200px] sm:max-w-[240px] ${
+                                isDarkMode ? 'text-gray-200' : 'text-gray-800'
+                              }`}>
+                                {act.activityName}
+                              </span>
+                              <span className="text-[10px] text-gray-400 block truncate">
+                                {act.categoryName}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3.5 text-gray-400 whitespace-nowrap">
+                          {act.date}
+                        </td>
+                        <td className={`py-3.5 font-medium whitespace-nowrap ${
+                          isDarkMode ? 'text-gray-300' : 'text-gray-700'
+                        }`}>
+                          {act.quantity}
+                        </td>
+                        <td className="py-3.5 whitespace-nowrap">
+                          {getStatusBadge(act.status)}
+                        </td>
+                        <td className="py-3.5 whitespace-nowrap">
+                          <div className="flex items-center gap-1 font-bold text-[#16A34A]">
+                            <span>{act.points}</span>
+                            {act.points !== '—' && <Leaf className="w-3.5 h-3.5 fill-[#16A34A]" />}
+                          </div>
+                        </td>
+                        <td className="py-3.5 text-gray-400 text-right">
+                          <button className="p-1 hover:text-gray-700 dark:hover:text-white rounded-lg cursor-pointer">
+                            <MoreVertical className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
             {/* Presentation Transparency Tag */}
-            <div className="mt-4 pt-3 border-t border-gray-100 flex items-center gap-2 text-[11px] text-gray-400">
+            <div className={`mt-4 pt-3 border-t flex items-center gap-2 text-[11px] ${
+              isDarkMode ? 'border-[#1E4336] text-gray-400' : 'border-gray-100 text-gray-400'
+            }`}>
               <Info className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
               <span>Sample presentation data for college project demonstration. Real submissions persist in your browser session.</span>
             </div>
@@ -357,6 +518,7 @@ export default function TrackActivitiesDashboard({ onToast }) {
                 onClose={handleCloseForm}
                 onBackToCategories={handleBackToCategoriesFromForm}
                 onSubmitSuccess={handleActivitySubmitSuccess}
+                isDarkMode={isDarkMode}
               />
             </div>
           </div>
@@ -371,6 +533,7 @@ export default function TrackActivitiesDashboard({ onToast }) {
             category={selectedCategoryForPicker}
             onClose={() => setSelectedCategoryForPicker(null)}
             onSelectActivity={handleSelectActivity}
+            isDarkMode={isDarkMode}
           />
         )}
       </AnimatePresence>
@@ -378,25 +541,29 @@ export default function TrackActivitiesDashboard({ onToast }) {
       {/* View All Activities Modal */}
       <AnimatePresence>
         {showViewAllModal && (
-          <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="w-full max-w-3xl bg-white rounded-3xl p-6 sm:p-7 border border-[#E5E9E5] shadow-2xl max-h-[85vh] flex flex-col"
+              className={`w-full max-w-3xl rounded-3xl p-6 sm:p-7 border shadow-2xl max-h-[85vh] flex flex-col ${
+                isDarkMode ? 'bg-[#122E23] border-[#1B4335] text-white' : 'bg-white border-[#E5E9E5] text-gray-800'
+              }`}
             >
-              <div className="flex items-center justify-between pb-4 border-b border-gray-100 mb-4">
+              <div className="flex items-center justify-between pb-4 border-b border-gray-100 dark:border-[#1E4336] mb-4">
                 <div>
-                  <h3 className="text-xl font-bold text-[#0F392B] font-['Outfit']">
+                  <h3 className={`text-xl font-bold font-['Outfit'] ${
+                    isDarkMode ? 'text-white' : 'text-[#0F392B]'
+                  }`}>
                     All Environmental Activities
                   </h3>
-                  <span className="text-xs text-gray-500">
+                  <span className="text-xs text-gray-400">
                     Comprehensive log of student actions and verification records
                   </span>
                 </div>
                 <button
                   onClick={() => setShowViewAllModal(false)}
-                  className="w-8 h-8 rounded-full bg-gray-100 text-gray-500 hover:text-gray-800 flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 rounded-full bg-gray-100 dark:bg-[#0D231C] text-gray-500 hover:text-gray-900 dark:hover:text-white flex items-center justify-center cursor-pointer"
                 >
                   ✕
                 </button>
@@ -411,7 +578,9 @@ export default function TrackActivitiesDashboard({ onToast }) {
                     className={`px-3 py-1.5 rounded-full font-semibold transition-colors cursor-pointer ${
                       activeFilterStatus === status
                         ? 'bg-[#16A34A] text-white'
-                        : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                        : isDarkMode
+                          ? 'bg-[#0D231C] text-gray-400 hover:text-white'
+                          : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                     }`}
                   >
                     {status}
@@ -420,15 +589,19 @@ export default function TrackActivitiesDashboard({ onToast }) {
               </div>
 
               {/* Scrollable List */}
-              <div className="flex-1 overflow-y-auto divide-y divide-gray-100">
+              <div className="flex-1 overflow-y-auto divide-y divide-gray-100 dark:divide-[#1A3D2F]">
                 {filteredActivities.map((act) => (
                   <div key={act.id} className="py-3 flex items-center justify-between gap-3 text-xs sm:text-sm">
                     <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-center flex-shrink-0">
+                      <div className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 border ${
+                        isDarkMode ? 'bg-[#0D231C] border-[#1E4336]' : 'bg-gray-50 border-gray-100'
+                      }`}>
                         {getActivityIcon(act.categoryId)}
                       </div>
                       <div>
-                        <span className="font-semibold text-gray-800 block">
+                        <span className={`font-semibold block ${
+                          isDarkMode ? 'text-white' : 'text-gray-800'
+                        }`}>
                           {act.activityName}
                         </span>
                         <div className="flex items-center gap-2 text-[11px] text-gray-400 mt-0.5">
@@ -436,7 +609,7 @@ export default function TrackActivitiesDashboard({ onToast }) {
                           <span>•</span>
                           <span>{act.location || 'Campus'}</span>
                           <span>•</span>
-                          <span className="font-medium text-gray-600">{act.quantity}</span>
+                          <span className={`font-medium ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}>{act.quantity}</span>
                         </div>
                       </div>
                     </div>
