@@ -14,18 +14,47 @@ import {
   Leaf,
   Eye,
   ShieldCheck,
-  Trash2,
   Info
 } from 'lucide-react';
 import {
   REPORT_CATEGORIES,
   REPORT_STATUSES,
-  getStoredReports,
-  saveNewReport,
-  updateReportStatus,
-  deleteReport
+  getStoredReports
 } from '../data/reportsData';
+import {
+  fetchMyReportsApi,
+  submitReportApi,
+  updateReportStatusApi
+} from '../services/reports';
 import confetti from 'canvas-confetti';
+
+function normalizeReport(rep) {
+  const rawDate = rep.date_observed || rep.dateObserved || rep.date || '';
+  let formattedDate = rawDate;
+  if (rawDate && typeof rawDate === 'string' && rawDate.includes('T')) {
+    formattedDate = rawDate.slice(0, 10);
+  }
+
+  return {
+    id: rep.reference_id || rep.referenceId || rep.report_id || rep.id,
+    reportId: rep.report_id || rep.id,
+    referenceId: rep.reference_id || rep.referenceId || rep.id,
+    title: rep.title,
+    category: rep.category,
+    description: rep.description,
+    location: rep.location,
+    dateObserved: formattedDate,
+    photoUrl: rep.photo_url || rep.photoUrl || null,
+    status: rep.status || 'Pending',
+    adminNote: rep.admin_note || rep.adminNote || '',
+    resolutionNote: rep.resolution_note || rep.resolutionNote || '',
+    rejectionReason: rep.rejection_reason || rep.rejectionReason || '',
+    history: rep.history || [],
+    createdAt: rep.created_at || rep.createdAt || null,
+    updatedAt: rep.updated_at || rep.updatedAt || null,
+    resolvedAt: rep.resolved_at || rep.resolvedAt || null,
+  };
+}
 
 export default function ReportIssuePage({ user, onToast, isDarkMode = false }) {
   // Form State
@@ -36,6 +65,7 @@ export default function ReportIssuePage({ user, onToast, isDarkMode = false }) {
   const [dateObserved, setDateObserved] = useState(() => {
     return new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
   });
+  const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
   const [photoFileName, setPhotoFileName] = useState('');
   const [validationError, setValidationError] = useState('');
@@ -46,14 +76,27 @@ export default function ReportIssuePage({ user, onToast, isDarkMode = false }) {
   const [statusFilter, setStatusFilter] = useState('All');
   const [selectedReportForModal, setSelectedReportForModal] = useState(null);
 
-  // Moderator Simulation State in Modal
+  // Moderator State in Modal (available to authorized administrators)
   const [moderatorStatus, setModeratorStatus] = useState('');
   const [resolutionNote, setResolutionNote] = useState('');
   const [rejectionReason, setRejectionReason] = useState('');
   const [moderatorError, setModeratorError] = useState('');
 
+  const loadReports = async () => {
+    try {
+      const res = await fetchMyReportsApi();
+      if (res.success && Array.isArray(res.reports)) {
+        setReports(res.reports.map(normalizeReport));
+      } else {
+        setReports(getStoredReports(user).map(normalizeReport));
+      }
+    } catch {
+      setReports(getStoredReports(user).map(normalizeReport));
+    }
+  };
+
   useEffect(() => {
-    setReports(getStoredReports(user));
+    loadReports();
   }, [user]);
 
   const handlePhotoUpload = (e) => {
@@ -67,6 +110,7 @@ export default function ReportIssuePage({ user, onToast, isDarkMode = false }) {
         setValidationError('Please upload a valid image file (JPG, PNG, WebP).');
         return;
       }
+      setPhotoFile(file);
       setPhotoFileName(file.name);
       const reader = new FileReader();
       reader.onload = () => {
@@ -78,11 +122,12 @@ export default function ReportIssuePage({ user, onToast, isDarkMode = false }) {
   };
 
   const removePhoto = () => {
+    setPhotoFile(null);
     setPhotoPreview(null);
     setPhotoFileName('');
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setValidationError('');
 
@@ -105,25 +150,23 @@ export default function ReportIssuePage({ user, onToast, isDarkMode = false }) {
 
     setIsSubmitting(true);
 
-    setTimeout(() => {
-      const newRep = saveNewReport({
-        title,
+    try {
+      const res = await submitReportApi({
+        title: title.trim(),
         category,
-        description,
-        location,
+        description: description.trim(),
+        location: location.trim(),
         dateObserved,
-        photoUrl: photoPreview,
-      }, user);
+      }, photoFile);
 
-      if (newRep) {
-        setReports(getStoredReports(user));
+      if (res.success && res.report) {
+        const normalized = normalizeReport(res.report);
+        setReports((prev) => [normalized, ...prev.filter(r => r.id !== normalized.id)]);
         setTitle('');
         setDescription('');
         setLocation('College Campus');
-        setPhotoPreview(null);
-        setPhotoFileName('');
+        removePhoto();
 
-        // Trigger confetti celebration
         try {
           confetti({
             particleCount: 50,
@@ -131,19 +174,24 @@ export default function ReportIssuePage({ user, onToast, isDarkMode = false }) {
             origin: { y: 0.6 },
             colors: ['#22C55E', '#16A34A', '#86EFAC'],
           });
-        } catch (err) {
-          // ignore
-        }
+        } catch {}
 
         onToast?.({
           type: 'success',
           title: 'Report Submitted Successfully!',
-          message: `Your reference ID is ${newRep.id}. It is now visible in My Reports.`,
+          message: `Your reference ID is ${normalized.referenceId}. Status: Pending verification.`,
         });
-      }
 
+        // Re-sync with MySQL
+        loadReports();
+      } else {
+        setValidationError(res.error || 'Failed to submit report to server.');
+      }
+    } catch {
+      setValidationError('A network error occurred while submitting your report.');
+    } finally {
       setIsSubmitting(false);
-    }, 400);
+    }
   };
 
   const handleOpenReportModal = (rep) => {
@@ -154,7 +202,7 @@ export default function ReportIssuePage({ user, onToast, isDarkMode = false }) {
     setModeratorError('');
   };
 
-  const handleUpdateStatusSimulated = () => {
+  const handleUpdateStatusSimulated = async () => {
     setModeratorError('');
     if (!selectedReportForModal) return;
 
@@ -168,31 +216,30 @@ export default function ReportIssuePage({ user, onToast, isDarkMode = false }) {
       return;
     }
 
-    const updatedList = updateReportStatus(selectedReportForModal.id, moderatorStatus, {
-      resolutionNote: resolutionNote.trim(),
-      rejectionReason: rejectionReason.trim(),
-    }, user);
+    const reportId = selectedReportForModal.reportId || selectedReportForModal.id;
+    try {
+      const res = await updateReportStatusApi(reportId, {
+        status: moderatorStatus,
+        resolutionNote: resolutionNote.trim(),
+        rejectionReason: rejectionReason.trim(),
+        adminNote: resolutionNote.trim() || rejectionReason.trim(),
+      });
 
-    setReports(updatedList);
-    const updatedSelected = updatedList.find((r) => r.id === selectedReportForModal.id);
-    setSelectedReportForModal(updatedSelected || null);
-
-    onToast?.({
-      type: 'info',
-      title: 'Status Updated (Simulated)',
-      message: `Report ${selectedReportForModal.id} is now marked as "${moderatorStatus}".`,
-    });
-  };
-
-  const handleDeleteReport = (id) => {
-    const updated = deleteReport(id, user);
-    setReports(updated);
-    setSelectedReportForModal(null);
-    onToast?.({
-      type: 'info',
-      title: 'Report Removed',
-      message: 'The selected report record has been deleted from local storage.',
-    });
+      if (res.success && res.report) {
+        const normalized = normalizeReport(res.report);
+        setReports((prev) => prev.map(r => (r.reportId === reportId || r.id === reportId) ? normalized : r));
+        setSelectedReportForModal(normalized);
+        onToast?.({
+          type: 'info',
+          title: 'Report Status Updated',
+          message: `Report ${normalized.referenceId} is now marked as "${moderatorStatus}".`,
+        });
+      } else {
+        setModeratorError(res.error || 'Failed to update status on server.');
+      }
+    } catch {
+      setModeratorError('Failed to communicate with server.');
+    }
   };
 
   const filteredReports = reports.filter((r) => {
@@ -779,107 +826,125 @@ export default function ReportIssuePage({ user, onToast, isDarkMode = false }) {
                   </div>
                 )}
 
-                {/* Simulated Demo Moderator Controls (Prompt Requirement 4) */}
-                <div className={`p-4 rounded-2xl border ${
-                  isDarkMode
-                    ? 'bg-[#0D231C] border-[#1E4336]'
-                    : 'bg-[#F8FAF7] border-[#C6EED0]'
-                }`}>
-                  <div className="flex items-center gap-2 mb-2">
-                    <ShieldCheck className="w-4 h-4 text-[#16A34A]" />
-                    <span className="text-xs font-bold text-[#16A34A] uppercase tracking-wider font-['Outfit']">
-                      Simulated Moderator Workflow (Demo Only)
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-gray-400 mb-3">
-                    Demonstrate how campus authorities can update report statuses and record resolution or rejection notes.
-                  </p>
-
-                  {moderatorError && (
-                    <div className="mb-3 p-2 rounded-lg bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 text-xs flex items-center gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5" />
-                      <span>{moderatorError}</span>
+                {/* Status & Review Notes Section */}
+                {user?.role === 'admin' ? (
+                  <div className={`p-4 rounded-2xl border ${
+                    isDarkMode
+                      ? 'bg-[#0D231C] border-[#1E4336]'
+                      : 'bg-[#F8FAF7] border-[#C6EED0]'
+                  }`}>
+                    <div className="flex items-center gap-2 mb-2">
+                      <ShieldCheck className="w-4 h-4 text-[#16A34A]" />
+                      <span className="text-xs font-bold text-[#16A34A] uppercase tracking-wider font-['Outfit']">
+                        Administrator Review & Status Control
+                      </span>
                     </div>
-                  )}
+                    <p className="text-[11px] text-gray-400 mb-3">
+                      Review submitted evidence and update report status with official notes.
+                    </p>
 
-                  <div className="space-y-2.5">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-gray-400 mb-1">
-                        Update Status
-                      </label>
-                      <select
-                        value={moderatorStatus}
-                        onChange={(e) => setModeratorStatus(e.target.value)}
-                        className={`w-full px-3 py-1.5 text-xs rounded-xl border outline-none font-medium ${
-                          isDarkMode
-                            ? 'bg-[#122E23] border-[#1E4336] text-white'
-                            : 'bg-white border-gray-200 text-gray-800'
-                        }`}
-                      >
-                        {REPORT_STATUSES.map((st) => (
-                          <option key={st} value={st}>{st}</option>
-                        ))}
-                      </select>
-                    </div>
+                    {moderatorError && (
+                      <div className="mb-3 p-2 rounded-lg bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400 text-xs flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        <span>{moderatorError}</span>
+                      </div>
+                    )}
 
-                    {moderatorStatus === 'Resolved' && (
+                    <div className="space-y-2.5">
                       <div>
                         <label className="block text-[11px] font-semibold text-gray-400 mb-1">
-                          Resolution Note *
+                          Update Status
                         </label>
-                        <input
-                          type="text"
-                          value={resolutionNote}
-                          onChange={(e) => setResolutionNote(e.target.value)}
-                          placeholder="e.g. Facilities cleaned and added dual-stream bins."
-                          className={`w-full px-3 py-1.5 text-xs rounded-xl border outline-none ${
+                        <select
+                          value={moderatorStatus}
+                          onChange={(e) => setModeratorStatus(e.target.value)}
+                          className={`w-full px-3 py-1.5 text-xs rounded-xl border outline-none font-medium ${
                             isDarkMode
                               ? 'bg-[#122E23] border-[#1E4336] text-white'
                               : 'bg-white border-gray-200 text-gray-800'
                           }`}
-                        />
+                        >
+                          {REPORT_STATUSES.map((st) => (
+                            <option key={st} value={st}>{st}</option>
+                          ))}
+                        </select>
                       </div>
-                    )}
 
-                    {moderatorStatus === 'Rejected' && (
-                      <div>
-                        <label className="block text-[11px] font-semibold text-gray-400 mb-1">
-                          Rejection Reason *
-                        </label>
-                        <input
-                          type="text"
-                          value={rejectionReason}
-                          onChange={(e) => setRejectionReason(e.target.value)}
-                          placeholder="e.g. Duplicate report already handled under ticket #4810."
-                          className={`w-full px-3 py-1.5 text-xs rounded-xl border outline-none ${
-                            isDarkMode
-                              ? 'bg-[#122E23] border-[#1E4336] text-white'
-                              : 'bg-white border-gray-200 text-gray-800'
-                          }`}
-                        />
+                      {moderatorStatus === 'Resolved' && (
+                        <div>
+                          <label className="block text-[11px] font-semibold text-gray-400 mb-1">
+                            Resolution Note *
+                          </label>
+                          <input
+                            type="text"
+                            value={resolutionNote}
+                            onChange={(e) => setResolutionNote(e.target.value)}
+                            placeholder="e.g. Facilities cleaned and added dual-stream bins."
+                            className={`w-full px-3 py-1.5 text-xs rounded-xl border outline-none ${
+                              isDarkMode
+                                ? 'bg-[#122E23] border-[#1E4336] text-white'
+                                : 'bg-white border-gray-200 text-gray-800'
+                            }`}
+                          />
+                        </div>
+                      )}
+
+                      {moderatorStatus === 'Rejected' && (
+                        <div>
+                          <label className="block text-[11px] font-semibold text-gray-400 mb-1">
+                            Rejection Reason *
+                          </label>
+                          <input
+                            type="text"
+                            value={rejectionReason}
+                            onChange={(e) => setRejectionReason(e.target.value)}
+                            placeholder="e.g. Duplicate report already handled under ticket #4810."
+                            className={`w-full px-3 py-1.5 text-xs rounded-xl border outline-none ${
+                              isDarkMode
+                                ? 'bg-[#122E23] border-[#1E4336] text-white'
+                                : 'bg-white border-gray-200 text-gray-800'
+                            }`}
+                          />
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between pt-1">
+                        <button
+                          type="button"
+                          onClick={handleUpdateStatusSimulated}
+                          className="px-4 py-1.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-semibold text-xs transition-colors cursor-pointer"
+                        >
+                          Save Status Change in MySQL
+                        </button>
                       </div>
-                    )}
-
-                    <div className="flex items-center justify-between pt-1">
-                      <button
-                        type="button"
-                        onClick={handleUpdateStatusSimulated}
-                        className="px-4 py-1.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white font-semibold text-xs transition-colors cursor-pointer"
-                      >
-                        Save Status Change
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteReport(selectedReportForModal.id)}
-                        className="text-xs text-rose-500 hover:text-rose-700 flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete Record</span>
-                      </button>
                     </div>
                   </div>
-                </div>
+                ) : (
+                  <div className={`p-4 rounded-2xl border ${
+                    isDarkMode ? 'bg-[#0D231C]/60 border-[#1E4336]' : 'bg-[#F8FAF7] border-gray-200'
+                  }`}>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <Info className="w-4 h-4 text-emerald-500" />
+                        <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider font-['Outfit']">
+                          Official Status & Tracking
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-gray-400">
+                        Reference #{selectedReportForModal.referenceId || selectedReportForModal.id}
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      Report submitted to campus sustainability officers. Only authorized administrators can review and resolve campus environmental reports.
+                    </p>
+                    {selectedReportForModal.adminNote && !selectedReportForModal.resolutionNote && !selectedReportForModal.rejectionReason && (
+                      <div className="mt-2.5 p-2 rounded-xl bg-gray-100 dark:bg-[#122E23] text-xs">
+                        <span className="font-semibold block text-gray-700 dark:text-gray-300">Admin Note:</span>
+                        <p className="text-gray-600 dark:text-gray-400 mt-0.5">{selectedReportForModal.adminNote}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
 
               </div>
 

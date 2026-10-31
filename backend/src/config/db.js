@@ -64,6 +64,90 @@ export async function initializeDatabase() {
       await connection.query(`ALTER TABLE users CHANGE COLUMN institution college VARCHAR(255) NOT NULL`);
     }
 
+    // 2. Activities Table
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS activities (
+        activity_id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        category_id VARCHAR(100) NOT NULL,
+        category_name VARCHAR(255) NOT NULL,
+        activity_name VARCHAR(255) NOT NULL,
+        statement TEXT NOT NULL,
+        quantity VARCHAR(100) DEFAULT NULL,
+        unit VARCHAR(50) DEFAULT NULL,
+        activity_date VARCHAR(50) NOT NULL,
+        location VARCHAR(255) DEFAULT 'College Campus',
+        campaign_id VARCHAR(100) DEFAULT NULL,
+        photo_url VARCHAR(500) DEFAULT NULL,
+        status ENUM('Pending', 'Under Review', 'Approved', 'Rejected') DEFAULT 'Pending',
+        points_awarded INT DEFAULT 0,
+        admin_note TEXT DEFAULT NULL,
+        rejection_reason TEXT DEFAULT NULL,
+        reviewed_by INT DEFAULT NULL,
+        reviewed_at TIMESTAMP NULL DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_act_user (user_id),
+        INDEX idx_act_status (status),
+        FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 3. Activity Status History Table
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS activity_status_history (
+        history_id INT AUTO_INCREMENT PRIMARY KEY,
+        activity_id INT NOT NULL,
+        status VARCHAR(50) NOT NULL,
+        note TEXT DEFAULT NULL,
+        changed_by INT DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_hist_act (activity_id),
+        FOREIGN KEY (activity_id) REFERENCES activities(activity_id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 4. Environmental Reports Table
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS reports (
+        report_id INT AUTO_INCREMENT PRIMARY KEY,
+        reference_id VARCHAR(100) NOT NULL UNIQUE,
+        user_id INT NOT NULL,
+        title VARCHAR(255) NOT NULL,
+        category VARCHAR(255) NOT NULL,
+        description TEXT NOT NULL,
+        location VARCHAR(255) NOT NULL,
+        date_observed VARCHAR(50) NOT NULL,
+        photo_url VARCHAR(500) DEFAULT NULL,
+        status ENUM('Pending', 'Under Review', 'In Progress', 'Resolved', 'Rejected') DEFAULT 'Pending',
+        admin_note TEXT DEFAULT NULL,
+        resolution_note TEXT DEFAULT NULL,
+        rejection_reason TEXT DEFAULT NULL,
+        reviewed_by INT DEFAULT NULL,
+        resolved_at TIMESTAMP NULL DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_rep_user (user_id),
+        INDEX idx_rep_status (status),
+        INDEX idx_rep_ref (reference_id),
+        FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 5. Report Status History Table
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS report_status_history (
+        history_id INT AUTO_INCREMENT PRIMARY KEY,
+        report_id INT NOT NULL,
+        status VARCHAR(50) NOT NULL,
+        note TEXT DEFAULT NULL,
+        changed_by INT DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_hist_rep (report_id),
+        FOREIGN KEY (report_id) REFERENCES reports(report_id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
     // Seed administrator account securely in MySQL for faculty/student evaluation
     const demoEmail = 'admin@ecotrack.demo';
     const [demoRows] = await connection.query(`SELECT user_id FROM users WHERE email = ?`, [demoEmail]);
