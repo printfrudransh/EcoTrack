@@ -8,7 +8,9 @@ export default function Navbar({
   isDarkMode,
   setIsDarkMode,
   onSignUpClick,
-  onNavigate
+  onNavigate,
+  isAuthenticated = false,
+  user = null,
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -102,12 +104,12 @@ export default function Navbar({
             )}
           </button>
 
-          {/* Sign In / Demo Button (Lime-to-Mint Gradient Pill) */}
+          {/* Action Button: My Dashboard if authenticated, else Sign In */}
           <button
             onClick={onSignUpClick}
             className="glow-btn-primary px-6 py-2.5 rounded-full font-semibold text-sm tracking-wide transition-all cursor-pointer font-['Outfit']"
           >
-            Sign In / Demo
+            {isAuthenticated ? (user?.role === 'admin' ? 'Admin Portal' : 'My Dashboard') : 'Sign In'}
           </button>
         </div>
 
@@ -162,7 +164,7 @@ export default function Navbar({
                 }}
                 className="w-full glow-btn-primary py-3 rounded-xl font-semibold text-center"
               >
-                Sign Up
+                {isAuthenticated ? (user?.role === 'admin' ? 'Admin Portal' : 'My Dashboard') : 'Sign In'}
               </button>
             </div>
           </motion.div>

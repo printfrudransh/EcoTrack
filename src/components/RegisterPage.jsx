@@ -174,13 +174,14 @@ export default function RegisterPage({
         {onNavigateToHome && (
           <button
             onClick={onNavigateToHome}
+            title="Go to Homepage"
             className={`text-xs sm:text-sm font-medium px-3.5 py-1.5 rounded-full border transition-colors cursor-pointer shadow-xs ${
               isDarkMode
                 ? 'border-[#1E4336] text-[#4ADE80] hover:bg-[#122E23]'
                 : 'border-[#16A34A]/30 text-[#16A34A] hover:border-[#16A34A] bg-white/80 backdrop-blur-sm'
             }`}
           >
-            ← Explore Public Website
+            ← Go to Homepage
           </button>
         )}
       </header>

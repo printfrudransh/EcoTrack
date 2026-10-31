@@ -3,7 +3,12 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Leaf, Lock, Mail, Eye, EyeOff, ArrowRight, AlertCircle } from 'lucide-react';
 import { loginUser } from '../services/auth';
 
-export default function LoginPage({ onLoginSuccess, onNavigateToHome, onNavigateToRegister }) {
+export default function LoginPage({
+  onLoginSuccess,
+  onNavigateToHome,
+  onNavigateToRegister,
+  onNavigateToAdminLogin,
+}) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -71,9 +76,10 @@ export default function LoginPage({ onLoginSuccess, onNavigateToHome, onNavigate
         {onNavigateToHome && (
           <button
             onClick={onNavigateToHome}
+            title="Go to Homepage"
             className="text-xs sm:text-sm font-medium text-[#16A34A] hover:text-[#0F392B] px-3.5 py-1.5 rounded-full border border-[#16A34A]/30 hover:border-[#16A34A] transition-colors bg-white/80 backdrop-blur-sm cursor-pointer shadow-sm"
           >
-            ← Explore Public Website
+            ← Go to Homepage
           </button>
         )}
       </header>
@@ -196,6 +202,17 @@ export default function LoginPage({ onLoginSuccess, onNavigateToHome, onNavigate
                 Register here
               </button>
             </p>
+            {onNavigateToAdminLogin && (
+              <div className="mt-3 pt-2.5 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={onNavigateToAdminLogin}
+                  className="text-xs font-semibold text-gray-500 hover:text-emerald-700 transition-colors cursor-pointer"
+                >
+                  Faculty / Administrator Sign In &rarr;
+                </button>
+              </div>
+            )}
           </div>
         </motion.div>
       </main>
