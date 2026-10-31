@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Menu, Leaf, Globe } from 'lucide-react';
+import { Menu, Leaf } from 'lucide-react';
 import Sidebar from './Sidebar';
 import TrackActivitiesDashboard from './TrackActivitiesDashboard';
 import CampaignsPage from './CampaignsPage';
@@ -15,9 +15,13 @@ export default function DashboardLayout({
   onToast,
   isDarkMode = false,
   onToggleTheme,
-  onThemeChange
+  onThemeChange,
+  activeTab: externalTab,
+  onSelectTab: externalSetTab,
 }) {
-  const [activeTab, setActiveTab] = useState('activities');
+  const [internalActiveTab, setInternalActiveTab] = useState('activities');
+  const activeTab = externalTab !== undefined ? externalTab : internalActiveTab;
+  const setActiveTab = externalSetTab || setInternalActiveTab;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
