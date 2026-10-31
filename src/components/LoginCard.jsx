@@ -110,7 +110,7 @@ export default function LoginCard({ onToast, onLoginSuccess }) {
     onToast?.({
       type: 'info',
       title: `${provider} Login`,
-      message: `Connecting to ${provider} authentication... (Frontend demo)`,
+      message: `Connecting to ${provider} authentication...`,
     });
   };
 
@@ -119,8 +119,8 @@ export default function LoginCard({ onToast, onLoginSuccess }) {
     onToast?.({
       type: 'info',
       title: 'Password Reset',
-      message: email 
-        ? `A recovery link has been sent to ${email} (Demo)` 
+      message: email
+        ? `A recovery link has been sent to ${email}.`
         : 'Please enter your email above and try again.',
     });
   };

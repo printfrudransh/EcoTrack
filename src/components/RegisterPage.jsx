@@ -529,14 +529,14 @@ export default function RegisterPage({
                     <span>Creating account...</span>
                   ) : (
                     <>
-                      <span>Create EcoTrack Account</span>
+                      <span>Create Account</span>
                       <ArrowRight className="w-4 h-4" />
                     </>
                   )}
                 </button>
               </form>
 
-              {/* Already have an account? Login */}
+              {/* Already have an account? Sign in */}
               <div className="mt-5 text-center pt-3 border-t border-gray-100 dark:border-[#1E4336]">
                 <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
                   Already have an account?{' '}
@@ -545,7 +545,7 @@ export default function RegisterPage({
                     onClick={onNavigateToLogin}
                     className="font-bold text-[#16A34A] hover:text-[#15803D] dark:text-[#4ADE80] dark:hover:text-[#86EFAC] hover:underline cursor-pointer transition-colors"
                   >
-                    Login
+                    Sign in
                   </button>
                 </p>
               </div>

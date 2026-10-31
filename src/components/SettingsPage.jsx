@@ -37,11 +37,11 @@ export default function SettingsPage({
   const [ecoTips, setEcoTips] = useState(true);
 
   useEffect(() => {
-    setCampaignHistory(getJoinedCampaigns());
-  }, []);
+    setCampaignHistory(getJoinedCampaigns(user));
+  }, [user]);
 
   const handleCancelParticipation = (campaignId, campaignName) => {
-    const updated = cancelCampaignParticipation(campaignId);
+    const updated = cancelCampaignParticipation(campaignId, user);
     setCampaignHistory(updated);
     onToast?.({
       type: 'info',
@@ -187,13 +187,13 @@ export default function SettingsPage({
               <h3 className={`text-xl font-bold font-['Outfit'] ${
                 isDarkMode ? 'text-white' : 'text-[#0F392B]'
               }`}>
-                {user?.name || 'Demo Admin Presenter'}
+                {user?.fullName || user?.name || 'EcoTrack Member'}
               </h3>
               <span className="text-xs text-[#16A34A] font-semibold block">
-                {user?.email || 'admin@ecotrack.demo'}
+                {user?.email || ''}
               </span>
               <span className="inline-block mt-1 text-[11px] px-2.5 py-0.5 rounded-full bg-[#16A34A]/10 text-[#16A34A] border border-[#16A34A]/20 font-medium">
-                {user?.role || 'Faculty / Student Evaluator'}
+                {user?.role || 'Member'}
               </span>
             </div>
           </div>

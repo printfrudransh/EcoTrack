@@ -11,7 +11,7 @@ import LoginPage from './components/LoginPage';
 import RegisterPage from './components/RegisterPage';
 import DashboardLayout from './components/DashboardLayout';
 import EcoBot from './components/chatbot/EcoBot';
-import { getAuthState, logoutUser, fetchCurrentUser, DEMO_ADMIN } from './services/auth';
+import { getAuthState, logoutUser, fetchCurrentUser } from './services/auth';
 import { getStoredTheme, setStoredTheme, applyThemeToDOM } from './services/theme';
 import { Leaf, TriangleAlert, Users, BarChart3, Mail } from 'lucide-react';
 
@@ -20,22 +20,34 @@ export default function App() {
   const [auth, setAuth] = useState(() => getAuthState());
 
   // Dashboard Active Tab: 'activities' | 'campaigns' | 'report-issue' | 'impact' | 'leaderboard' | 'settings'
-  const [dashboardTab, setDashboardTab] = useState('activities');
+  const [dashboardTab, setDashboardTab] = useState(() => {
+    const hash = (window.location.hash || '').replace('#', '');
+    if (['activities', 'campaigns', 'report-issue', 'impact', 'leaderboard', 'settings'].includes(hash)) {
+      return hash;
+    }
+    return 'activities';
+  });
 
-  // Navigation View: 'home' | 'login' | 'register' | 'dashboard'
+  // Navigation View: 'register' | 'login' | 'dashboard' | 'home'
   const [currentView, setCurrentView] = useState(() => {
     const hash = (window.location.hash || '').replace('#', '');
     const pathname = window.location.pathname;
-    if (hash === 'register' || pathname === '/register') return 'register';
-    if (hash === 'dashboard') {
-      const initialAuth = getAuthState();
-      return initialAuth.isAuthenticated ? 'dashboard' : 'login';
+    const initialAuth = getAuthState();
+
+    if (initialAuth.isAuthenticated) {
+      // Authenticated user opening /register or /login or / -> Redirect to dashboard
+      return 'dashboard';
     }
-    if (hash === 'login' || pathname === '/login') return 'login';
-    return 'home';
+
+    // Unauthenticated visitor
+    if (hash === 'login' || pathname === '/login') {
+      return 'login';
+    }
+    // Default entry: / and /register -> Registration page
+    return 'register';
   });
 
-  const [activeNav, setActiveNav] = useState('home');
+  const [activeNav, setActiveNav] = useState('register');
 
   // Theme Management (Light by default for first-time visitors, persisted in localStorage)
   const [theme, setThemeState] = useState(() => getStoredTheme());
@@ -69,53 +81,94 @@ export default function App() {
     setThemeState(valid);
   };
 
-  // Sync hash with browser URL
+  // Synchronize URL routing per specification:
+  // - / and /register -> Registration page for unauthenticated visitors.
+  // - /login -> Login page.
+  // - Authenticated user opening /register or /login or / -> Redirect to dashboard.
+  // - Unauthenticated user opening protected dashboard routes -> Redirect to /register.
+  // - Logout -> Redirect to /register.
   useEffect(() => {
-    const handleHashChange = () => {
+    const handleRouteSync = () => {
       const hash = (window.location.hash || '').replace('#', '');
       const pathname = window.location.pathname;
-      if (hash === 'register' || pathname === '/register') {
-        setCurrentView('register');
-      } else if (hash === 'dashboard') {
-        if (auth.isAuthenticated) {
+
+      if (auth.isAuthenticated) {
+        // Authenticated user navigating to dashboard tabs
+        if (['activities', 'campaigns', 'report-issue', 'impact', 'leaderboard', 'settings'].includes(hash)) {
           setCurrentView('dashboard');
-        } else {
+          setDashboardTab(hash);
+          return;
+        }
+        // Authenticated user opening /register or /login or root -> Redirect to dashboard
+        if (['register', 'login', '', 'home'].includes(hash) || ['/register', '/login', '/'].includes(pathname)) {
+          setCurrentView('dashboard');
+          if (hash !== 'dashboard') {
+            window.location.hash = 'dashboard';
+          }
+          return;
+        }
+        if (hash === 'dashboard') {
+          setCurrentView('dashboard');
+          return;
+        }
+      } else {
+        // Unauthenticated visitor
+        if (hash === 'login' || pathname === '/login') {
           setCurrentView('login');
+          return;
+        }
+        if (hash === 'register' || pathname === '/register') {
+          setCurrentView('register');
+          return;
+        }
+        if (hash === 'dashboard') {
+          // Unauthenticated user opening protected dashboard routes -> Redirect to /register
+          setCurrentView('register');
+          window.location.hash = 'register';
           showToast({
             type: 'info',
-            title: 'Sign In Required',
-            message: 'Please sign in to access the activity dashboard.',
+            title: 'Registration Required',
+            message: 'Please create an account or sign in to access the activity dashboard.',
           });
+          return;
         }
-      } else if (hash === 'login' || pathname === '/login') {
-        setCurrentView('login');
-      } else if (hash === '' || hash === 'home') {
-        setCurrentView('home');
+        // Default unauthenticated visitor route: / -> Registration page
+        setCurrentView('register');
+        if (window.location.hash !== '#register') {
+          window.location.hash = 'register';
+        }
       }
     };
 
-    window.addEventListener('hashchange', handleHashChange);
-    window.addEventListener('popstate', handleHashChange);
+    handleRouteSync();
+    window.addEventListener('hashchange', handleRouteSync);
+    window.addEventListener('popstate', handleRouteSync);
     return () => {
-      window.removeEventListener('hashchange', handleHashChange);
-      window.removeEventListener('popstate', handleHashChange);
+      window.removeEventListener('hashchange', handleRouteSync);
+      window.removeEventListener('popstate', handleRouteSync);
     };
   }, [auth.isAuthenticated]);
 
   const navigateToView = (viewName) => {
-    if (viewName === 'dashboard' && !auth.isAuthenticated) {
-      setCurrentView('login');
-      window.location.hash = 'login';
+    if (auth.isAuthenticated && (viewName === 'register' || viewName === 'login')) {
+      setCurrentView('dashboard');
+      window.location.hash = 'dashboard';
+      return;
+    }
+
+    if (!auth.isAuthenticated && viewName === 'dashboard') {
+      setCurrentView('register');
+      window.location.hash = 'register';
       showToast({
         type: 'info',
-        title: 'Sign In Required',
-        message: 'Please sign in to access the activity dashboard.',
+        title: 'Registration Required',
+        message: 'Please create an account or sign in to access the activity dashboard.',
       });
       return;
     }
 
     setCurrentView(viewName);
-    window.location.hash = viewName === 'home' ? '' : viewName;
+    window.location.hash = viewName;
     if (viewName === 'home') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -142,12 +195,12 @@ export default function App() {
   const handleLogout = async () => {
     await logoutUser();
     setAuth({ isAuthenticated: false, user: null });
-    setCurrentView('login');
-    window.location.hash = 'login';
+    setCurrentView('register');
+    window.location.hash = 'register';
     showToast({
       type: 'info',
       title: 'Signed Out',
-      message: 'Your session has ended. Returned to login page.',
+      message: 'Your session has ended. Redirected to registration page.',
     });
   };
 
@@ -218,18 +271,23 @@ export default function App() {
   const handleBotNavigation = (target) => {
     if (['activities', 'campaigns', 'report-issue', 'impact', 'leaderboard', 'settings'].includes(target)) {
       if (!auth.isAuthenticated) {
-        const res = loginDemo(DEMO_ADMIN.email, DEMO_ADMIN.password);
-        if (res.success) {
-          setAuth({ isAuthenticated: true, user: res.user });
-        }
+        navigateToView('register');
+        showToast({
+          type: 'info',
+          title: 'Registration Required',
+          message: 'Please create an account or sign in to explore this feature.',
+        });
+        return;
       }
       setDashboardTab(target);
       setCurrentView('dashboard');
       window.location.hash = 'dashboard';
     } else if (target === 'home') {
-      navigateToView('home');
+      navigateToView('register');
     } else if (target === 'login') {
       navigateToView('login');
+    } else if (target === 'register') {
+      navigateToView('register');
     }
   };
 

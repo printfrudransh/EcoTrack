@@ -21,23 +21,23 @@ import {
 } from '../data/campaignsData';
 import confetti from 'canvas-confetti';
 
-export default function CampaignsPage({ onToast, isDarkMode = false }) {
+export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
   const [activeFilter, setActiveFilter] = useState('Ongoing');
   const [selectedCampaignForModal, setSelectedCampaignForModal] = useState(null);
   const [joinedList, setJoinedList] = useState([]);
 
   useEffect(() => {
-    setJoinedList(getJoinedCampaigns());
-  }, []);
+    setJoinedList(getJoinedCampaigns(user));
+  }, [user]);
 
   const isJoined = (campId) => {
     return joinedList.some((item) => item.campaignId === campId && item.participationStatus === 'Active');
   };
 
   const handleJoin = (camp) => {
-    const record = joinCampaign(camp);
+    const record = joinCampaign(camp, user);
     if (record) {
-      setJoinedList(getJoinedCampaigns());
+      setJoinedList(getJoinedCampaigns(user));
       try {
         confetti({
           particleCount: 50,
@@ -56,7 +56,7 @@ export default function CampaignsPage({ onToast, isDarkMode = false }) {
   };
 
   const handleCancel = (campId, title) => {
-    const updated = cancelCampaignParticipation(campId);
+    const updated = cancelCampaignParticipation(campId, user);
     setJoinedList(updated);
     onToast?.({
       type: 'info',

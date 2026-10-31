@@ -8,11 +8,6 @@ import {
   Clock,
   AlertTriangle,
   XCircle,
-  Calendar,
-  Sparkles,
-  Info,
-  Filter,
-  Plus,
   Bus,
   Recycle,
   Zap,
@@ -23,15 +18,20 @@ import {
 import {
   ACTIVITY_CATEGORIES,
   getStoredActivities,
-  saveNewActivity
+  saveNewActivity,
+  calculateActivitiesCO2
 } from '../data/activitiesData';
+import { getStoredReports } from '../data/reportsData';
+import { getJoinedCampaigns } from '../data/campaignsData';
 import campusHeaderImg from '../assets/campus-header.jpg';
 import CategoryActivityPicker from './CategoryActivityPicker';
 import ActivityFormPanel from './ActivityFormPanel';
 
-export default function TrackActivitiesDashboard({ onToast, isDarkMode = false }) {
+export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = false }) {
   const [categories] = useState(ACTIVITY_CATEGORIES);
   const [activitiesList, setActivitiesList] = useState([]);
+  const [userReports, setUserReports] = useState([]);
+  const [userCampaigns, setUserCampaigns] = useState([]);
 
   // Interaction State
   const [selectedCategoryForPicker, setSelectedCategoryForPicker] = useState(null);
@@ -41,15 +41,27 @@ export default function TrackActivitiesDashboard({ onToast, isDarkMode = false }
   const [activeFilterStatus, setActiveFilterStatus] = useState('All');
 
   useEffect(() => {
-    setActivitiesList(getStoredActivities());
-  }, []);
+    setActivitiesList(getStoredActivities(user));
+    setUserReports(getStoredReports(user));
+    setUserCampaigns(getJoinedCampaigns(user));
+  }, [user]);
 
-  // Calculate dynamic stats
+  // Calculate dynamic stats strictly from user's records (zero for new users)
   const totalActivitiesCount = activitiesList.length;
-  const totalEcoPoints = activitiesList.reduce((acc, curr) => {
-    const pts = parseInt((curr.points || '').replace('+', '').replace('—', '0'), 10);
-    return acc + (isNaN(pts) ? 0 : pts);
-  }, 0);
+  const approvedActivitiesCount = activitiesList.filter((a) => a.status === 'Approved').length;
+  const pendingActivitiesCount = activitiesList.filter((a) => a.status === 'Pending').length;
+  const rejectedActivitiesCount = activitiesList.filter((a) => a.status === 'Rejected').length;
+  const totalEcoPoints = activitiesList
+    .filter((a) => a.status === 'Approved')
+    .reduce((acc, curr) => {
+      const pts = parseInt((curr.points || '').replace('+', '').replace('—', '0'), 10);
+      return acc + (isNaN(pts) ? 0 : pts);
+    }, 0);
+  const co2ImpactRecorded = calculateActivitiesCO2(activitiesList);
+  const campaignsJoinedCount = userCampaigns.filter((c) => c.participationStatus === 'Active').length;
+  const issuesReportedCount = userReports.length;
+  const resolvedReportsCount = userReports.filter((r) => r.status === 'Resolved').length;
+  const leaderboardPoints = totalEcoPoints;
 
   // Step 1: User clicks a category card -> opens category picker
   const handleCategoryCardClick = (cat) => {
@@ -79,7 +91,7 @@ export default function TrackActivitiesDashboard({ onToast, isDarkMode = false }
 
   // Form submission success
   const handleActivitySubmitSuccess = (newRecord) => {
-    const updated = saveNewActivity(newRecord);
+    const updated = saveNewActivity(newRecord, user);
     setActivitiesList(updated);
     handleCloseForm();
     onToast?.({
@@ -280,6 +292,132 @@ export default function TrackActivitiesDashboard({ onToast, isDarkMode = false }
 
               </div>
 
+            </div>
+          </div>
+
+          {/* User Personal Metrics (Clean Initial Zero Values) */}
+          <div className="mb-8">
+            <div className="flex items-center justify-between mb-3">
+              <span className={`text-xs font-bold uppercase tracking-wider font-['Outfit'] ${
+                isDarkMode ? 'text-[#ECFDF5]' : 'text-[#0F392B]'
+              }`}>
+                Personal Environmental Account Overview
+              </span>
+              <span className="text-[11px] text-gray-400">
+                Calculated dynamically from your actual records
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              {/* 1. Total activities */}
+              <div className={`p-3.5 rounded-2xl border transition-colors ${
+                isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
+              }`}>
+                <span className="text-[11px] text-gray-400 block mb-1">Total Activities</span>
+                <span className={`text-xl font-extrabold font-['Outfit'] block ${isDarkMode ? 'text-white' : 'text-[#0F392B]'}`}>
+                  {totalActivitiesCount}
+                </span>
+                <span className="text-[10px] text-gray-400">Logged actions</span>
+              </div>
+
+              {/* 2. Approved activities */}
+              <div className={`p-3.5 rounded-2xl border transition-colors ${
+                isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
+              }`}>
+                <span className="text-[11px] text-gray-400 block mb-1">Approved Activities</span>
+                <span className="text-xl font-extrabold font-['Outfit'] text-[#16A34A] block">
+                  {approvedActivitiesCount}
+                </span>
+                <span className="text-[10px] text-emerald-600/80 dark:text-emerald-400">Verified actions</span>
+              </div>
+
+              {/* 3. Pending activities */}
+              <div className={`p-3.5 rounded-2xl border transition-colors ${
+                isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
+              }`}>
+                <span className="text-[11px] text-gray-400 block mb-1">Pending Activities</span>
+                <span className="text-xl font-extrabold font-['Outfit'] text-[#D97706] block">
+                  {pendingActivitiesCount}
+                </span>
+                <span className="text-[10px] text-amber-600/80 dark:text-amber-400">Under review</span>
+              </div>
+
+              {/* 4. Rejected activities */}
+              <div className={`p-3.5 rounded-2xl border transition-colors ${
+                isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
+              }`}>
+                <span className="text-[11px] text-gray-400 block mb-1">Rejected Activities</span>
+                <span className="text-xl font-extrabold font-['Outfit'] text-red-500 block">
+                  {rejectedActivitiesCount}
+                </span>
+                <span className="text-[10px] text-red-400">Returned</span>
+              </div>
+
+              {/* 5. Total Eco Points */}
+              <div className={`p-3.5 rounded-2xl border transition-colors ${
+                isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
+              }`}>
+                <span className="text-[11px] text-gray-400 block mb-1">Total Eco Points</span>
+                <span className="text-xl font-extrabold font-['Outfit'] text-[#16A34A] block">
+                  {totalEcoPoints}
+                </span>
+                <span className="text-[10px] text-gray-400">Earned points</span>
+              </div>
+
+              {/* 6. CO2 impact recorded */}
+              <div className={`p-3.5 rounded-2xl border transition-colors ${
+                isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
+              }`}>
+                <span className="text-[11px] text-gray-400 block mb-1">CO₂ Impact Recorded</span>
+                <span className={`text-xl font-extrabold font-['Outfit'] block ${isDarkMode ? 'text-white' : 'text-[#0F392B]'}`}>
+                  {co2ImpactRecorded} <span className="text-xs font-semibold text-gray-400">kg</span>
+                </span>
+                <span className="text-[10px] text-gray-400">Carbon offset</span>
+              </div>
+
+              {/* 7. Campaigns joined */}
+              <div className={`p-3.5 rounded-2xl border transition-colors ${
+                isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
+              }`}>
+                <span className="text-[11px] text-gray-400 block mb-1">Campaigns Joined</span>
+                <span className="text-xl font-extrabold font-['Outfit'] text-[#0284C7] block">
+                  {campaignsJoinedCount}
+                </span>
+                <span className="text-[10px] text-gray-400">Active pledges</span>
+              </div>
+
+              {/* 8. Issues reported */}
+              <div className={`p-3.5 rounded-2xl border transition-colors ${
+                isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
+              }`}>
+                <span className="text-[11px] text-gray-400 block mb-1">Issues Reported</span>
+                <span className={`text-xl font-extrabold font-['Outfit'] block ${isDarkMode ? 'text-white' : 'text-[#0F392B]'}`}>
+                  {issuesReportedCount}
+                </span>
+                <span className="text-[10px] text-gray-400">Campus reports</span>
+              </div>
+
+              {/* 9. Resolved reports */}
+              <div className={`p-3.5 rounded-2xl border transition-colors ${
+                isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
+              }`}>
+                <span className="text-[11px] text-gray-400 block mb-1">Resolved Reports</span>
+                <span className="text-xl font-extrabold font-['Outfit'] text-[#16A34A] block">
+                  {resolvedReportsCount}
+                </span>
+                <span className="text-[10px] text-emerald-600/80 dark:text-emerald-400">Closed issues</span>
+              </div>
+
+              {/* 10. Leaderboard points */}
+              <div className={`p-3.5 rounded-2xl border transition-colors ${
+                isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
+              }`}>
+                <span className="text-[11px] text-gray-400 block mb-1">Leaderboard Points</span>
+                <span className="text-xl font-extrabold font-['Outfit'] text-[#D97706] block">
+                  {leaderboardPoints}
+                </span>
+                <span className="text-[10px] text-gray-400">Standings score</span>
+              </div>
             </div>
           </div>
 
@@ -496,14 +634,6 @@ export default function TrackActivitiesDashboard({ onToast, isDarkMode = false }
                 </table>
               </div>
             )}
-
-            {/* Presentation Transparency Tag */}
-            <div className={`mt-4 pt-3 border-t flex items-center gap-2 text-[11px] ${
-              isDarkMode ? 'border-[#1E4336] text-gray-400' : 'border-gray-100 text-gray-400'
-            }`}>
-              <Info className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
-              <span>Sample presentation data for college project demonstration. Real submissions persist in your browser session.</span>
-            </div>
           </div>
 
         </div>

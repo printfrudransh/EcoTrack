@@ -90,19 +90,19 @@ export default function DashboardLayout({
         {/* Workspace Canvas */}
         <main className="flex-1 p-4 sm:p-7 lg:p-9 max-w-[1600px] w-full mx-auto">
           {activeTab === 'activities' && (
-            <TrackActivitiesDashboard onToast={onToast} isDarkMode={isDarkMode} />
+            <TrackActivitiesDashboard user={user} onToast={onToast} isDarkMode={isDarkMode} />
           )}
           {activeTab === 'campaigns' && (
-            <CampaignsPage onToast={onToast} isDarkMode={isDarkMode} />
+            <CampaignsPage user={user} onToast={onToast} isDarkMode={isDarkMode} />
           )}
           {activeTab === 'report-issue' && (
-            <ReportIssuePage onToast={onToast} isDarkMode={isDarkMode} />
+            <ReportIssuePage user={user} onToast={onToast} isDarkMode={isDarkMode} />
           )}
           {activeTab === 'impact' && (
-            <ImpactPlaceholder isDarkMode={isDarkMode} />
+            <ImpactPlaceholder user={user} isDarkMode={isDarkMode} />
           )}
           {activeTab === 'leaderboard' && (
-            <LeaderboardPlaceholder isDarkMode={isDarkMode} />
+            <LeaderboardPlaceholder user={user} isDarkMode={isDarkMode} />
           )}
           {activeTab === 'settings' && (
             <SettingsPage

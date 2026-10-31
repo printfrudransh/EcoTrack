@@ -5,7 +5,6 @@ import {
   MapPin,
   Calendar,
   UploadCloud,
-  Image as ImageIcon,
   X,
   CheckCircle2,
   Clock,
@@ -13,12 +12,9 @@ import {
   Send,
   ChevronDown,
   Leaf,
-  Filter,
   Eye,
-  Check,
   ShieldCheck,
   Trash2,
-  Sparkles,
   Info
 } from 'lucide-react';
 import {
@@ -31,7 +27,7 @@ import {
 } from '../data/reportsData';
 import confetti from 'canvas-confetti';
 
-export default function ReportIssuePage({ onToast, isDarkMode = false }) {
+export default function ReportIssuePage({ user, onToast, isDarkMode = false }) {
   // Form State
   const [category, setCategory] = useState(REPORT_CATEGORIES[0]);
   const [title, setTitle] = useState('');
@@ -57,8 +53,8 @@ export default function ReportIssuePage({ onToast, isDarkMode = false }) {
   const [moderatorError, setModeratorError] = useState('');
 
   useEffect(() => {
-    setReports(getStoredReports());
-  }, []);
+    setReports(getStoredReports(user));
+  }, [user]);
 
   const handlePhotoUpload = (e) => {
     const file = e.target.files?.[0];
@@ -117,10 +113,10 @@ export default function ReportIssuePage({ onToast, isDarkMode = false }) {
         location,
         dateObserved,
         photoUrl: photoPreview,
-      });
+      }, user);
 
       if (newRep) {
-        setReports(getStoredReports());
+        setReports(getStoredReports(user));
         setTitle('');
         setDescription('');
         setLocation('College Campus');
@@ -175,7 +171,7 @@ export default function ReportIssuePage({ onToast, isDarkMode = false }) {
     const updatedList = updateReportStatus(selectedReportForModal.id, moderatorStatus, {
       resolutionNote: resolutionNote.trim(),
       rejectionReason: rejectionReason.trim(),
-    });
+    }, user);
 
     setReports(updatedList);
     const updatedSelected = updatedList.find((r) => r.id === selectedReportForModal.id);
@@ -189,7 +185,7 @@ export default function ReportIssuePage({ onToast, isDarkMode = false }) {
   };
 
   const handleDeleteReport = (id) => {
-    const updated = deleteReport(id);
+    const updated = deleteReport(id, user);
     setReports(updated);
     setSelectedReportForModal(null);
     onToast?.({

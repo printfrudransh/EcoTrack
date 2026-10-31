@@ -132,96 +132,97 @@ export const ACTIVITY_CATEGORIES = [
   },
 ];
 
-export const INITIAL_RECENT_ACTIVITIES = [
-  {
-    id: 'act-sample-1',
-    activityName: 'Planted a Sapling',
-    categoryName: 'Tree Planting & Biodiversity',
-    categoryId: 'tree-planting',
-    date: '20 Oct 2026',
-    quantity: '2 saplings',
-    status: 'Approved',
-    points: '+100',
-    location: 'College Campus - North Quad',
-    statement: 'Planted two native neem saplings during the campus afforestation drive with the eco-club.',
-    isSample: true,
-  },
-  {
-    id: 'act-sample-2',
-    activityName: 'Used Public Transport',
-    categoryName: 'Sustainable Transport',
-    categoryId: 'sustainable-transport',
-    date: '18 Oct 2026',
-    quantity: '12 km',
-    status: 'Pending',
-    points: '—',
-    location: 'Metro Green Line to Campus',
-    statement: 'Took the metro to college instead of individual two-wheeler commute.',
-    isSample: true,
-  },
-  {
-    id: 'act-sample-3',
-    activityName: 'Segregated Waste',
-    categoryName: 'Waste & Recycling',
-    categoryId: 'waste-recycling',
-    date: '15 Oct 2026',
-    quantity: '3 kg',
-    status: 'Approved',
-    points: '+40',
-    location: 'Hostel Block B Recycling Station',
-    statement: 'Cleaned and separated plastic containers, cardboard packaging, and beverage cans.',
-    isSample: true,
-  },
-  {
-    id: 'act-sample-4',
-    activityName: 'Switched off unused lights or equipment',
-    categoryName: 'Energy & Water Conservation',
-    categoryId: 'energy-water',
-    date: '12 Oct 2026',
-    quantity: '4 rooms',
-    status: 'Approved',
-    points: '+25',
-    location: 'Academic Seminar Hall & Labs',
-    statement: 'Turned off idling projectors, monitors, and corridor lights after afternoon lectures.',
-    isSample: true,
-  },
-  {
-    id: 'act-sample-5',
-    activityName: 'Joined an approved campus cleanup',
-    categoryName: 'Community & Awareness',
-    categoryId: 'community-awareness',
-    date: '10 Oct 2026',
-    quantity: '3 hours',
-    status: 'Approved',
-    points: '+75',
-    location: 'Campus Botanical Garden Trails',
-    statement: 'Volunteered for litter collection and trail restoration drive with 25 other students.',
-    isSample: true,
-  },
-];
-
-const RECENT_ACTIVITIES_STORAGE_KEY = 'ecotrack_recent_activities_v1';
-
-export function getStoredActivities() {
-  try {
-    const raw = localStorage.getItem(RECENT_ACTIVITIES_STORAGE_KEY);
-    if (!raw) {
-      localStorage.setItem(RECENT_ACTIVITIES_STORAGE_KEY, JSON.stringify(INITIAL_RECENT_ACTIVITIES));
-      return INITIAL_RECENT_ACTIVITIES;
+export function getUserActivityStorageKey(userOrId) {
+  let uid = null;
+  if (userOrId) {
+    uid = typeof userOrId === 'object'
+      ? (userOrId.userId || userOrId.id || userOrId.email)
+      : userOrId;
+  }
+  if (!uid) {
+    try {
+      const authRaw = localStorage.getItem('ecotrack_auth_session_v2');
+      if (authRaw) {
+        const session = JSON.parse(authRaw);
+        if (session?.user) {
+          uid = session.user.userId || session.user.id || session.user.email;
+        }
+      }
+    } catch (e) {
+      // ignore
     }
-    return JSON.parse(raw);
+  }
+  return uid ? `ecotrack_user_activities_${uid}` : 'ecotrack_user_activities_guest';
+}
+
+/**
+ * Returns activities for the authenticated user. Defaults to [] (zero records) for new users.
+ */
+export function getStoredActivities(userOrId) {
+  try {
+    const key = getUserActivityStorageKey(userOrId);
+    const raw = localStorage.getItem(key);
+    if (!raw) {
+      return [];
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
   } catch (e) {
-    return INITIAL_RECENT_ACTIVITIES;
+    return [];
   }
 }
 
-export function saveNewActivity(activityData) {
+/**
+ * Saves a new activity record for the specific authenticated user without wiping existing data.
+ */
+export function saveNewActivity(activityData, userOrId) {
   try {
-    const current = getStoredActivities();
-    const updated = [activityData, ...current];
-    localStorage.setItem(RECENT_ACTIVITIES_STORAGE_KEY, JSON.stringify(updated));
+    const key = getUserActivityStorageKey(userOrId);
+    const current = getStoredActivities(userOrId);
+    const uid = typeof userOrId === 'object' ? (userOrId.userId || userOrId.id || userOrId.email) : userOrId;
+    const activityWithUser = {
+      ...activityData,
+      userId: uid || activityData.userId,
+    };
+    const updated = [activityWithUser, ...current];
+    localStorage.setItem(key, JSON.stringify(updated));
     return updated;
   } catch (e) {
     return [activityData];
   }
+}
+
+/**
+ * Calculate genuine CO2 offset based strictly on approved logged activities.
+ * Returns 0 if no approved activities exist.
+ */
+export function calculateActivitiesCO2(activitiesList = []) {
+  if (!Array.isArray(activitiesList) || activitiesList.length === 0) return 0;
+
+  const approved = activitiesList.filter((a) => a.status === 'Approved');
+  if (approved.length === 0) return 0;
+
+  let totalCO2 = 0;
+  approved.forEach((act) => {
+    const qtyNum = parseFloat(act.quantity) || 1;
+    switch (act.categoryId) {
+      case 'tree-planting':
+        totalCO2 += qtyNum * 20; // ~20 kg CO2 absorbed per tree per year
+        break;
+      case 'waste-recycling':
+        totalCO2 += qtyNum * 1.5; // ~1.5 kg CO2 avoided per kg recycled
+        break;
+      case 'sustainable-transport':
+        totalCO2 += qtyNum * 0.15; // ~0.15 kg CO2 saved per km cycled/transit
+        break;
+      case 'energy-water':
+        totalCO2 += qtyNum * 1.2; // ~1.2 kg CO2 saved per conservation action
+        break;
+      default:
+        totalCO2 += 2.0;
+        break;
+    }
+  });
+
+  return Math.round(totalCO2 * 10) / 10;
 }

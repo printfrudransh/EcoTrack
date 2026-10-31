@@ -56,11 +56,33 @@ export const OFFICIAL_CAMPAIGNS = [
   },
 ];
 
-const JOINED_CAMPAIGNS_STORAGE_KEY = 'ecotrack_joined_campaigns_v1';
+export function getUserCampaignsStorageKey(userOrId) {
+  let uid = null;
+  if (userOrId) {
+    uid = typeof userOrId === 'object'
+      ? (userOrId.userId || userOrId.id || userOrId.email)
+      : userOrId;
+  }
+  if (!uid) {
+    try {
+      const authRaw = localStorage.getItem('ecotrack_auth_session_v2');
+      if (authRaw) {
+        const session = JSON.parse(authRaw);
+        if (session?.user) {
+          uid = session.user.userId || session.user.id || session.user.email;
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
+  }
+  return uid ? `ecotrack_user_campaigns_${uid}` : 'ecotrack_user_campaigns_guest';
+}
 
-export function getJoinedCampaigns() {
+export function getJoinedCampaigns(userOrId) {
   try {
-    const raw = localStorage.getItem(JOINED_CAMPAIGNS_STORAGE_KEY);
+    const key = getUserCampaignsStorageKey(userOrId);
+    const raw = localStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -69,18 +91,21 @@ export function getJoinedCampaigns() {
   }
 }
 
-export function isUserJoinedCampaign(campaignId) {
-  const list = getJoinedCampaigns();
+export function isUserJoinedCampaign(campaignId, userOrId) {
+  const list = getJoinedCampaigns(userOrId);
   return list.some((item) => item.campaignId === campaignId && item.participationStatus === 'Active');
 }
 
-export function joinCampaign(campaignObj) {
+export function joinCampaign(campaignObj, userOrId) {
   try {
-    const current = getJoinedCampaigns();
+    const key = getUserCampaignsStorageKey(userOrId);
+    const current = getJoinedCampaigns(userOrId);
+    const uid = typeof userOrId === 'object' ? (userOrId.userId || userOrId.id || userOrId.email) : userOrId;
     const existingIndex = current.findIndex((item) => item.campaignId === campaignObj.id);
 
     const record = {
       campaignId: campaignObj.id,
+      userId: uid,
       campaignName: campaignObj.title,
       category: campaignObj.category,
       participationDate: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
@@ -99,7 +124,7 @@ export function joinCampaign(campaignObj) {
       updated = [record, ...current];
     }
 
-    localStorage.setItem(JOINED_CAMPAIGNS_STORAGE_KEY, JSON.stringify(updated));
+    localStorage.setItem(key, JSON.stringify(updated));
     return record;
   } catch (e) {
     console.error('Error joining campaign:', e);
@@ -107,9 +132,10 @@ export function joinCampaign(campaignObj) {
   }
 }
 
-export function cancelCampaignParticipation(campaignId) {
+export function cancelCampaignParticipation(campaignId, userOrId) {
   try {
-    const current = getJoinedCampaigns();
+    const key = getUserCampaignsStorageKey(userOrId);
+    const current = getJoinedCampaigns(userOrId);
     const updated = current.map((item) => {
       if (item.campaignId === campaignId) {
         return {
@@ -120,9 +146,9 @@ export function cancelCampaignParticipation(campaignId) {
       }
       return item;
     });
-    localStorage.setItem(JOINED_CAMPAIGNS_STORAGE_KEY, JSON.stringify(updated));
+    localStorage.setItem(key, JSON.stringify(updated));
     return updated;
   } catch (e) {
-    return getJoinedCampaigns();
+    return getJoinedCampaigns(userOrId);
   }
 }

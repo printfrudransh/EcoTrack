@@ -37,6 +37,7 @@ export default function Sidebar({
 
   const handleTabClick = (id) => {
     onSelectTab?.(id);
+    window.location.hash = id;
     onCloseMobile?.();
   };
 

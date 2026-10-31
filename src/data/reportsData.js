@@ -23,11 +23,33 @@ export const REPORT_STATUSES = [
   'Rejected',
 ];
 
-const REPORTS_STORAGE_KEY = 'ecotrack_user_reports_v1';
+export function getUserReportsStorageKey(userOrId) {
+  let uid = null;
+  if (userOrId) {
+    uid = typeof userOrId === 'object'
+      ? (userOrId.userId || userOrId.id || userOrId.email)
+      : userOrId;
+  }
+  if (!uid) {
+    try {
+      const authRaw = localStorage.getItem('ecotrack_auth_session_v2');
+      if (authRaw) {
+        const session = JSON.parse(authRaw);
+        if (session?.user) {
+          uid = session.user.userId || session.user.id || session.user.email;
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
+  }
+  return uid ? `ecotrack_user_reports_${uid}` : 'ecotrack_user_reports_guest';
+}
 
-export function getStoredReports() {
+export function getStoredReports(userOrId) {
   try {
-    const raw = localStorage.getItem(REPORTS_STORAGE_KEY);
+    const key = getUserReportsStorageKey(userOrId);
+    const raw = localStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -36,12 +58,15 @@ export function getStoredReports() {
   }
 }
 
-export function saveNewReport(reportData) {
+export function saveNewReport(reportData, userOrId) {
   try {
-    const current = getStoredReports();
+    const key = getUserReportsStorageKey(userOrId);
+    const current = getStoredReports(userOrId);
+    const uid = typeof userOrId === 'object' ? (userOrId.userId || userOrId.id || userOrId.email) : userOrId;
     const randomSuffix = Math.floor(1000 + Math.random() * 9000);
     const newReport = {
       id: `ECO-REP-2026-${randomSuffix}`,
+      userId: uid || reportData.userId,
       title: reportData.title.trim(),
       category: reportData.category,
       description: reportData.description.trim(),
@@ -63,7 +88,7 @@ export function saveNewReport(reportData) {
     };
 
     const updated = [newReport, ...current];
-    localStorage.setItem(REPORTS_STORAGE_KEY, JSON.stringify(updated));
+    localStorage.setItem(key, JSON.stringify(updated));
     return newReport;
   } catch (e) {
     console.error('Error saving report:', e);
@@ -71,9 +96,10 @@ export function saveNewReport(reportData) {
   }
 }
 
-export function updateReportStatus(reportId, newStatus, { resolutionNote, rejectionReason, moderatorNote } = {}) {
+export function updateReportStatus(reportId, newStatus, { resolutionNote, rejectionReason, moderatorNote } = {}, userOrId) {
   try {
-    const current = getStoredReports();
+    const key = getUserReportsStorageKey(userOrId);
+    const current = getStoredReports(userOrId);
     const updated = current.map((rep) => {
       if (rep.id === reportId) {
         const historyEntry = {
@@ -94,21 +120,22 @@ export function updateReportStatus(reportId, newStatus, { resolutionNote, reject
       return rep;
     });
 
-    localStorage.setItem(REPORTS_STORAGE_KEY, JSON.stringify(updated));
+    localStorage.setItem(key, JSON.stringify(updated));
     return updated;
   } catch (e) {
     console.error('Error updating report status:', e);
-    return getStoredReports();
+    return getStoredReports(userOrId);
   }
 }
 
-export function deleteReport(reportId) {
+export function deleteReport(reportId, userOrId) {
   try {
-    const current = getStoredReports();
+    const key = getUserReportsStorageKey(userOrId);
+    const current = getStoredReports(userOrId);
     const updated = current.filter((rep) => rep.id !== reportId);
-    localStorage.setItem(REPORTS_STORAGE_KEY, JSON.stringify(updated));
+    localStorage.setItem(key, JSON.stringify(updated));
     return updated;
   } catch (e) {
-    return getStoredReports();
+    return getStoredReports(userOrId);
   }
 }

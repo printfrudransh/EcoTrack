@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Leaf, Lock, Mail, Eye, EyeOff, ArrowRight, AlertCircle, Sparkles } from 'lucide-react';
-import { DEMO_ADMIN, loginUser } from '../services/auth';
+import { Leaf, Lock, Mail, Eye, EyeOff, ArrowRight, AlertCircle } from 'lucide-react';
+import { loginUser } from '../services/auth';
 
 export default function LoginPage({ onLoginSuccess, onNavigateToHome, onNavigateToRegister }) {
   const [email, setEmail] = useState('');
@@ -9,12 +9,6 @@ export default function LoginPage({ onLoginSuccess, onNavigateToHome, onNavigate
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-
-  const handleFillDemo = () => {
-    setEmail(DEMO_ADMIN.email);
-    setPassword(DEMO_ADMIN.password);
-    setError('');
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -105,32 +99,6 @@ export default function LoginPage({ onLoginSuccess, onNavigateToHome, onNavigate
             </p>
           </div>
 
-          {/* Teacher Presentation Demo Credentials Banner */}
-          <div className="mb-6 p-3.5 rounded-2xl bg-[#F0FDF4] border border-[#BBF7D0] relative overflow-hidden">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-start gap-2">
-                <Sparkles className="w-4 h-4 text-[#16A34A] mt-0.5 flex-shrink-0" />
-                <div>
-                  <span className="text-[11px] font-bold text-[#15803D] uppercase tracking-wider block">
-                    College Presentation Demo Account
-                  </span>
-                  <div className="text-xs text-[#166534] mt-0.5 font-mono">
-                    <span>Email: </span><strong className="select-all">admin@ecotrack.demo</strong><br />
-                    <span>Password: </span><strong className="select-all">6769</strong>
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleFillDemo}
-                className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#16A34A] text-white hover:bg-[#15803D] transition-colors flex-shrink-0 shadow-sm cursor-pointer"
-                title="Autofill demo credentials for quick presentation"
-              >
-                Autofill
-              </button>
-            </div>
-          </div>
-
           {/* Error Message */}
           <AnimatePresence>
             {error && (
@@ -160,7 +128,7 @@ export default function LoginPage({ onLoginSuccess, onNavigateToHome, onNavigate
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@ecotrack.demo"
+                  placeholder="you@campus.edu"
                   className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-gray-200 focus:border-[#16A34A] focus:ring-2 focus:ring-[#16A34A]/20 outline-none transition-all text-gray-800 placeholder:text-gray-400 bg-gray-50/50 focus:bg-white"
                   required
                 />
@@ -211,7 +179,7 @@ export default function LoginPage({ onLoginSuccess, onNavigateToHome, onNavigate
           </form>
 
           {/* Register Option */}
-          <div className="mt-4 text-center">
+          <div className="mt-5 text-center pt-3 border-t border-gray-100">
             <p className="text-xs text-[#64748B]">
               Don't have an account?{' '}
               <button
@@ -225,16 +193,9 @@ export default function LoginPage({ onLoginSuccess, onNavigateToHome, onNavigate
                 }}
                 className="font-bold text-[#16A34A] hover:text-[#15803D] hover:underline cursor-pointer transition-colors"
               >
-                Register
+                Register here
               </button>
             </p>
-          </div>
-
-          {/* Academic Transparency Note */}
-          <div className="mt-6 pt-4 border-t border-gray-100 text-center">
-            <span className="text-[11px] text-gray-400 leading-tight block">
-              Frontend-only demonstration flow for college evaluation. Real deployment connects to secure API with hashed credentials.
-            </span>
           </div>
         </motion.div>
       </main>

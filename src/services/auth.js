@@ -8,13 +8,7 @@
 const API_BASE = '/api/auth';
 const AUTH_STORAGE_KEY = 'ecotrack_auth_session_v2';
 
-export const DEMO_ADMIN = {
-  email: 'admin@ecotrack.demo',
-  password: '6769',
-  name: 'Demo Admin Presenter',
-  role: 'admin',
-  campus: 'BMS College of Engineering',
-};
+
 
 /**
  * Get current stored session from localStorage (for initial synchronous render)
@@ -167,6 +161,25 @@ export async function logoutUser() {
 
   localStorage.removeItem(AUTH_STORAGE_KEY);
   return { success: true };
+}
+
+/**
+ * Fetch registered users from backend for genuine leaderboard display
+ */
+export async function fetchLeaderboardUsers() {
+  try {
+    const res = await fetch(`${API_BASE}/leaderboard`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return data.users || [];
+    }
+    return [];
+  } catch (err) {
+    return [];
+  }
 }
 
 // Backward compatibility aliases

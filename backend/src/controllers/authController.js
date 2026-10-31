@@ -243,3 +243,25 @@ export async function logout(req, res) {
     });
   });
 }
+
+/**
+ * GET /api/auth/leaderboard
+ * Returns registered users from MySQL for real leaderboard calculation
+ */
+export async function getLeaderboard(req, res) {
+  try {
+    const [rows] = await pool.query(
+      `SELECT user_id, full_name, college, department, role FROM users ORDER BY user_id ASC`
+    );
+    return res.status(200).json({
+      success: true,
+      users: rows,
+    });
+  } catch (err) {
+    console.error('[Leaderboard Error]', err);
+    return res.status(500).json({
+      success: false,
+      error: 'Could not fetch leaderboard users.',
+    });
+  }
+}
