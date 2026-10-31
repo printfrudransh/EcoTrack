@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mail, Lock, Eye, EyeOff, ArrowRight, Check, AlertCircle, Sparkles } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { loginUser, registerUser } from '../services/auth';
 
 export default function LoginCard({ onToast, onLoginSuccess }) {
   const [isSignUpMode, setIsSignUpMode] = useState(false);
@@ -34,7 +35,7 @@ export default function LoginCard({ onToast, onLoginSuccess }) {
     return Object.keys(errs).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) {
       onToast?.({
@@ -47,33 +48,62 @@ export default function LoginCard({ onToast, onLoginSuccess }) {
 
     setIsLoading(true);
 
-    // Simulate authentic frontend response
-    setTimeout(() => {
+    try {
+      if (isSignUpMode) {
+        const regRes = await registerUser({
+          fullName: name,
+          email,
+          password,
+          college: 'EcoTrack Campus Community',
+        });
+        if (!regRes.success) {
+          setIsLoading(false);
+          onToast?.({
+            type: 'error',
+            title: 'Registration Error',
+            message: regRes.error || 'Failed to create account.',
+          });
+          return;
+        }
+      }
+
+      const loginRes = await loginUser(email, password);
       setIsLoading(false);
-      // Trigger festive celebration confetti
-      confetti({
-        particleCount: 55,
-        spread: 65,
-        origin: { y: 0.7 },
-        colors: ['#B7FF91', '#59E39C', '#22C55E', '#ffffff'],
-      });
 
-      onToast?.({
-        type: 'success',
-        title: isSignUpMode ? 'Welcome to EcoTrack!' : 'Logged in successfully!',
-        message: isSignUpMode 
-          ? `Welcome aboard, ${name || 'Eco Champion'}! Redirecting to Dashboard...`
-          : `Signed in as ${email}. Welcome to EcoTrack Dashboard!`,
-      });
+      if (loginRes.success) {
+        confetti({
+          particleCount: 55,
+          spread: 65,
+          origin: { y: 0.7 },
+          colors: ['#B7FF91', '#59E39C', '#22C55E', '#ffffff'],
+        });
 
-      if (onLoginSuccess) {
-        onLoginSuccess({
-          name: name || 'Demo Admin Presenter',
-          email: email,
-          role: 'Faculty / Admin Presenter',
+        onToast?.({
+          type: 'success',
+          title: isSignUpMode ? 'Welcome to EcoTrack!' : 'Logged in successfully!',
+          message: isSignUpMode
+            ? `Welcome aboard, ${name || loginRes.user?.name || 'Eco Champion'}! Redirecting to Dashboard...`
+            : `Signed in as ${email}. Welcome to EcoTrack Dashboard!`,
+        });
+
+        if (onLoginSuccess) {
+          onLoginSuccess(loginRes.user);
+        }
+      } else {
+        onToast?.({
+          type: 'error',
+          title: 'Sign In Failed',
+          message: loginRes.error || 'Invalid email or password.',
         });
       }
-    }, 600);
+    } catch (err) {
+      setIsLoading(false);
+      onToast?.({
+        type: 'error',
+        title: 'Server Error',
+        message: 'Could not connect to authentication server.',
+      });
+    }
   };
 
   const handleSocialClick = (provider) => {

@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+.mysql_data
+my_local.cnf
+*.env
+.env
+.env.*

@@ -8,9 +8,10 @@ import Toast from './components/Toast';
 import FeatureModal from './components/FeatureModal';
 import AboutSection from './components/AboutSection';
 import LoginPage from './components/LoginPage';
+import RegisterPage from './components/RegisterPage';
 import DashboardLayout from './components/DashboardLayout';
 import EcoBot from './components/chatbot/EcoBot';
-import { getAuthState, logoutDemo, loginDemo, DEMO_ADMIN } from './services/auth';
+import { getAuthState, logoutUser, fetchCurrentUser, DEMO_ADMIN } from './services/auth';
 import { getStoredTheme, setStoredTheme, applyThemeToDOM } from './services/theme';
 import { Leaf, TriangleAlert, Users, BarChart3, Mail } from 'lucide-react';
 
@@ -21,14 +22,16 @@ export default function App() {
   // Dashboard Active Tab: 'activities' | 'campaigns' | 'report-issue' | 'impact' | 'leaderboard' | 'settings'
   const [dashboardTab, setDashboardTab] = useState('activities');
 
-  // Navigation View: 'home' | 'login' | 'dashboard'
+  // Navigation View: 'home' | 'login' | 'register' | 'dashboard'
   const [currentView, setCurrentView] = useState(() => {
     const hash = (window.location.hash || '').replace('#', '');
+    const pathname = window.location.pathname;
+    if (hash === 'register' || pathname === '/register') return 'register';
     if (hash === 'dashboard') {
       const initialAuth = getAuthState();
       return initialAuth.isAuthenticated ? 'dashboard' : 'login';
     }
-    if (hash === 'login') return 'login';
+    if (hash === 'login' || pathname === '/login') return 'login';
     return 'home';
   });
 
@@ -40,6 +43,15 @@ export default function App() {
 
   const [toast, setToast] = useState(null);
   const [selectedFeature, setSelectedFeature] = useState(null);
+
+  // Verify server session on initial load
+  useEffect(() => {
+    fetchCurrentUser().then((sessionData) => {
+      if (sessionData?.isAuthenticated) {
+        setAuth(sessionData);
+      }
+    });
+  }, []);
 
   // Synchronize theme with DOM root class on load & change
   useEffect(() => {
@@ -61,18 +73,21 @@ export default function App() {
   useEffect(() => {
     const handleHashChange = () => {
       const hash = (window.location.hash || '').replace('#', '');
-      if (hash === 'dashboard') {
+      const pathname = window.location.pathname;
+      if (hash === 'register' || pathname === '/register') {
+        setCurrentView('register');
+      } else if (hash === 'dashboard') {
         if (auth.isAuthenticated) {
           setCurrentView('dashboard');
         } else {
           setCurrentView('login');
           showToast({
             type: 'info',
-            title: 'Protected Dashboard',
-            message: 'Please sign in with the demo admin account to access the dashboard.',
+            title: 'Sign In Required',
+            message: 'Please sign in to access the activity dashboard.',
           });
         }
-      } else if (hash === 'login') {
+      } else if (hash === 'login' || pathname === '/login') {
         setCurrentView('login');
       } else if (hash === '' || hash === 'home') {
         setCurrentView('home');
@@ -80,7 +95,11 @@ export default function App() {
     };
 
     window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    window.addEventListener('popstate', handleHashChange);
+    return () => {
+      window.removeEventListener('hashchange', handleHashChange);
+      window.removeEventListener('popstate', handleHashChange);
+    };
   }, [auth.isAuthenticated]);
 
   const navigateToView = (viewName) => {
@@ -90,7 +109,7 @@ export default function App() {
       showToast({
         type: 'info',
         title: 'Sign In Required',
-        message: 'Please sign in with the demo admin account to access the dashboard.',
+        message: 'Please sign in to access the activity dashboard.',
       });
       return;
     }
@@ -115,20 +134,20 @@ export default function App() {
     window.location.hash = 'dashboard';
     showToast({
       type: 'success',
-      title: 'Welcome, Demo Admin!',
+      title: `Welcome, ${userData?.name?.split(' ')[0] || 'User'}!`,
       message: 'Logged in successfully. Opening Activity Dashboard...',
     });
   };
 
-  const handleLogout = () => {
-    logoutDemo();
+  const handleLogout = async () => {
+    await logoutUser();
     setAuth({ isAuthenticated: false, user: null });
     setCurrentView('login');
     window.location.hash = 'login';
     showToast({
       type: 'info',
       title: 'Signed Out',
-      message: 'Demo session ended. Returned to login page.',
+      message: 'Your session has ended. Returned to login page.',
     });
   };
 
@@ -243,6 +262,20 @@ export default function App() {
           <LoginPage
             onLoginSuccess={handleLoginSuccess}
             onNavigateToHome={() => navigateToView('home')}
+            onNavigateToRegister={() => navigateToView('register')}
+          />
+        </div>
+      )}
+
+      {/* 2b. Render Separate Registration Page */}
+      {currentView === 'register' && (
+        <div className={`relative min-h-screen w-full transition-colors duration-200 ${
+          isDarkMode ? 'bg-[#0A1B14]' : 'bg-white'
+        }`}>
+          <RegisterPage
+            onNavigateToLogin={() => navigateToView('login')}
+            onNavigateToHome={() => navigateToView('home')}
+            isDarkMode={isDarkMode}
           />
         </div>
       )}

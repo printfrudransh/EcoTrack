@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Leaf, Lock, Mail, Eye, EyeOff, ArrowRight, ShieldCheck, AlertCircle, Sparkles, CheckCircle2 } from 'lucide-react';
-import { DEMO_ADMIN, loginDemo } from '../services/auth';
+import { Leaf, Lock, Mail, Eye, EyeOff, ArrowRight, AlertCircle, Sparkles } from 'lucide-react';
+import { DEMO_ADMIN, loginUser } from '../services/auth';
 
-export default function LoginPage({ onLoginSuccess, onNavigateToHome }) {
+export default function LoginPage({ onLoginSuccess, onNavigateToHome, onNavigateToRegister }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -16,7 +16,7 @@ export default function LoginPage({ onLoginSuccess, onNavigateToHome }) {
     setError('');
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -27,15 +27,18 @@ export default function LoginPage({ onLoginSuccess, onNavigateToHome }) {
 
     setIsLoading(true);
 
-    setTimeout(() => {
+    try {
+      const res = await loginUser(email, password);
       setIsLoading(false);
-      const res = loginDemo(email, password);
       if (res.success) {
         onLoginSuccess?.(res.user);
       } else {
         setError(res.error || 'Invalid credentials.');
       }
-    }, 450);
+    } catch (err) {
+      setIsLoading(false);
+      setError('An error occurred while connecting to the server. Please try again.');
+    }
   };
 
   return (
@@ -206,6 +209,26 @@ export default function LoginPage({ onLoginSuccess, onNavigateToHome }) {
               )}
             </button>
           </form>
+
+          {/* Register Option */}
+          <div className="mt-4 text-center">
+            <p className="text-xs text-[#64748B]">
+              Don't have an account?{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  if (onNavigateToRegister) {
+                    onNavigateToRegister();
+                  } else {
+                    window.location.hash = 'register';
+                  }
+                }}
+                className="font-bold text-[#16A34A] hover:text-[#15803D] hover:underline cursor-pointer transition-colors"
+              >
+                Register
+              </button>
+            </p>
+          </div>
 
           {/* Academic Transparency Note */}
           <div className="mt-6 pt-4 border-t border-gray-100 text-center">

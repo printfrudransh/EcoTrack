@@ -1,23 +1,24 @@
 /**
- * EcoTrack Frontend Demo Authentication Service
- * 
- * NOTE FOR COLLEGE PRESENTATION / CODE REVIEW:
- * This is a frontend-only demonstration authentication service using local browser storage
- * and simulated credentials for project presentations.
- * In production, this should be replaced with a secure backend API, session cookies/JWT,
- * and hashed passwords (e.g., bcrypt).
+ * EcoTrack Real Authentication Service (Phase 1)
+ *
+ * Connects frontend Login and Registration pages to the Node.js / Express / MySQL backend
+ * using secure session cookies and REST APIs.
  */
+
+const API_BASE = '/api/auth';
+const AUTH_STORAGE_KEY = 'ecotrack_auth_session_v2';
 
 export const DEMO_ADMIN = {
   email: 'admin@ecotrack.demo',
   password: '6769',
   name: 'Demo Admin Presenter',
-  role: 'Faculty / Student Evaluator',
-  campus: 'BMSCE Green Campus Initiative',
+  role: 'admin',
+  campus: 'BMS College of Engineering',
 };
 
-const AUTH_STORAGE_KEY = 'ecotrack_demo_auth_session';
-
+/**
+ * Get current stored session from localStorage (for initial synchronous render)
+ */
 export function getAuthState() {
   try {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);
@@ -29,32 +30,145 @@ export function getAuthState() {
   }
 }
 
-export function loginDemo(email, password) {
-  const cleanEmail = (email || '').trim().toLowerCase();
-  const cleanPass = (password || '').trim();
-
-  if (cleanEmail === DEMO_ADMIN.email.toLowerCase() && cleanPass === DEMO_ADMIN.password) {
-    const sessionData = {
-      isAuthenticated: true,
-      user: {
-        name: DEMO_ADMIN.name,
-        email: DEMO_ADMIN.email,
-        role: DEMO_ADMIN.role,
-        campus: DEMO_ADMIN.campus,
-        loginTime: new Date().toISOString(),
-      },
+/**
+ * Register a new user in MySQL
+ */
+export async function registerUser(userData) {
+  try {
+    const payload = {
+      fullName: userData.fullName || userData.name,
+      email: userData.email,
+      password: userData.password,
+      confirmPassword: userData.confirmPassword,
+      college: userData.college || userData.institution,
+      department: userData.department,
     };
-    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(sessionData));
-    return { success: true, user: sessionData.user };
-  }
 
-  return {
-    success: false,
-    error: 'Invalid demo credentials. Please enter email: admin@ecotrack.demo and password: 6769',
-  };
+    const res = await fetch(`${API_BASE}/register`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    });
+
+    const data = await res.json();
+    return data;
+  } catch (err) {
+    console.error('[Auth Service] Registration network error:', err);
+    return {
+      success: false,
+      error: 'Cannot connect to authentication server. Please ensure the backend is running.',
+    };
+  }
 }
 
-export function logoutDemo() {
+/**
+ * Log in user against MySQL database
+ */
+export async function loginUser(email, password) {
+  try {
+    const res = await fetch(`${API_BASE}/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      credentials: 'include',
+      body: JSON.stringify({ email, password }),
+    });
+
+    const data = await res.json();
+
+    if (data.success && data.user) {
+      const sessionData = {
+        isAuthenticated: true,
+        user: {
+          id: data.user.userId || data.user.id,
+          userId: data.user.userId,
+          name: data.user.fullName || data.user.name,
+          fullName: data.user.fullName,
+          email: data.user.email,
+          college: data.user.college,
+          campus: data.user.college || data.user.campus,
+          department: data.user.department,
+          role: data.user.role,
+        },
+      };
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(sessionData));
+      return { success: true, user: sessionData.user };
+    }
+
+    return {
+      success: false,
+      error: data.error || 'Invalid email or password.',
+    };
+  } catch (err) {
+    console.error('[Auth Service] Login network error:', err);
+    return {
+      success: false,
+      error: 'Cannot connect to authentication server. Please check your network connection.',
+    };
+  }
+}
+
+/**
+ * Fetch current authenticated session from server
+ */
+export async function fetchCurrentUser() {
+  try {
+    const res = await fetch(`${API_BASE}/me`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && data.user) {
+        const sessionData = {
+          isAuthenticated: true,
+          user: {
+            id: data.user.userId || data.user.id,
+            userId: data.user.userId,
+            name: data.user.fullName || data.user.name,
+            fullName: data.user.fullName,
+            email: data.user.email,
+            college: data.user.college,
+            campus: data.user.college || data.user.campus,
+            department: data.user.department,
+            role: data.user.role,
+          },
+        };
+        localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(sessionData));
+        return sessionData;
+      }
+    }
+
+    // Unauthenticated
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+    return { isAuthenticated: false, user: null };
+  } catch (err) {
+    return getAuthState();
+  }
+}
+
+/**
+ * Log out user: Invalidate session on server and clear local session
+ */
+export async function logoutUser() {
+  try {
+    await fetch(`${API_BASE}/logout`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+  } catch (err) {
+    // Ignore network error during logout
+  }
+
   localStorage.removeItem(AUTH_STORAGE_KEY);
   return { success: true };
 }
+
+// Backward compatibility aliases
+export const loginDemo = loginUser;
+export const logoutDemo = logoutUser;
