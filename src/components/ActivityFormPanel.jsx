@@ -14,6 +14,7 @@ import {
   ChevronDown
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { submitActivityApi } from '../services/activities';
 
 export default function ActivityFormPanel({
   category,
@@ -36,6 +37,7 @@ export default function ActivityFormPanel({
   const [statement, setStatement] = useState('');
   const [photoPreview, setPhotoPreview] = useState(null);
   const [photoFileName, setPhotoFileName] = useState('');
+  const [photoFile, setPhotoFile] = useState(null);
   const [validationError, setValidationError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -48,6 +50,12 @@ export default function ActivityFormPanel({
         setValidationError('File size exceeds 5MB limit.');
         return;
       }
+      const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
+      if (!allowedTypes.includes(file.type)) {
+        setValidationError('Unsupported image format. Allowed formats: JPG, JPEG, PNG, WebP.');
+        return;
+      }
+      setPhotoFile(file);
       setPhotoFileName(file.name);
       const reader = new FileReader();
       reader.onload = () => {
@@ -58,7 +66,7 @@ export default function ActivityFormPanel({
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setValidationError('');
 
@@ -73,42 +81,45 @@ export default function ActivityFormPanel({
       return;
     }
 
-    // Photo check if required
-    if (category.hasPhotoEvidence && category.photoRequired && !photoPreview) {
+    // Photo check if required (Tree planting and Waste & Recycling require evidence)
+    if (category.hasPhotoEvidence && category.photoRequired && !photoFile) {
       setValidationError('Photo evidence is required for this environmental category.');
       return;
     }
 
     setIsSubmitting(true);
 
-    setTimeout(() => {
-      const newRecord = {
-        id: `act-${Date.now()}`,
+    try {
+      const res = await submitActivityApi({
         categoryId: category.id,
         categoryName: category.title,
         activityName: selectedActivityName,
+        statement: statement.trim(),
+        quantity: String(quantity).trim(),
+        unit: unit,
         date: date,
-        quantity: `${quantity} ${unit}`,
-        status: 'Approved',
-        points: `+${selectedActivityObj?.points || 25}`,
-        location: location,
-        statement: statement,
-        photoUrl: photoPreview,
-        submittedAt: new Date().toISOString(),
-      };
+        location: location.trim(),
+      }, photoFile);
 
-      try {
-        confetti({
-          particleCount: 70,
-          spread: 60,
-          origin: { y: 0.7 },
-          colors: ['#22C55E', '#16A34A', '#86EFAC'],
-        });
-      } catch (err) {}
+      if (res.success && res.activity) {
+        try {
+          confetti({
+            particleCount: 70,
+            spread: 60,
+            origin: { y: 0.7 },
+            colors: ['#22C55E', '#16A34A', '#86EFAC'],
+          });
+        } catch (err) {}
 
-      onSubmitSuccess(newRecord);
+        onSubmitSuccess(res.activity);
+      } else {
+        setValidationError(res.error || 'Failed to record activity on server.');
+      }
+    } catch (err) {
+      setValidationError('A network error occurred while submitting. Please check your connection.');
+    } finally {
       setIsSubmitting(false);
-    }, 400);
+    }
   };
 
   return (
@@ -373,7 +384,7 @@ export default function ActivityFormPanel({
                   </div>
                   <button
                     type="button"
-                    onClick={() => { setPhotoPreview(null); setPhotoFileName(''); }}
+                    onClick={() => { setPhotoPreview(null); setPhotoFileName(''); setPhotoFile(null); }}
                     className="p-1 rounded-lg text-gray-400 hover:text-red-500"
                   >
                     <X className="w-4 h-4" />

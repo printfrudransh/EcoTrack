@@ -5,6 +5,8 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import authRoutes from './routes/authRoutes.js';
+import activityRoutes from './routes/activityRoutes.js';
+import reportRoutes from './routes/reportRoutes.js';
 import { initializeDatabase, pool } from './config/db.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -56,8 +58,13 @@ app.use((req, res, next) => {
   next();
 });
 
+// Static uploads directory (evidence images)
+app.use('/uploads', express.static(path.resolve(__dirname, '../uploads')));
+
 // Routes
 app.use('/api/auth', authRoutes);
+app.use('/api/activities', activityRoutes);
+app.use('/api/reports', reportRoutes);
 
 // Health check endpoint
 app.get('/api/health', async (req, res) => {

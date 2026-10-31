@@ -13,25 +13,67 @@ import {
   Zap,
   Users,
   BarChart2,
-  Trophy
+  Trophy,
+  Image as ImageIcon,
+  ArrowUpDown,
+  X
 } from 'lucide-react';
 import {
   ACTIVITY_CATEGORIES,
   getStoredActivities,
-  saveNewActivity,
   calculateActivitiesCO2
 } from '../data/activitiesData';
 import { getStoredReports } from '../data/reportsData';
 import { getJoinedCampaigns } from '../data/campaignsData';
+import { fetchMyActivitiesApi } from '../services/activities';
+import { fetchMyReportsApi } from '../services/reports';
 import campusHeaderImg from '../assets/campus-header.jpg';
 import CategoryActivityPicker from './CategoryActivityPicker';
 import ActivityFormPanel from './ActivityFormPanel';
+
+function normalizeActivity(act) {
+  const quantityStr = act.quantity !== null && act.quantity !== undefined && act.quantity !== ''
+    ? (act.unit && !String(act.quantity).includes(act.unit) ? `${act.quantity} ${act.unit}` : `${act.quantity}`)
+    : (act.quantity || '—');
+
+  const rawDate = act.activity_date || act.date || '';
+  let formattedDate = rawDate;
+  if (rawDate && typeof rawDate === 'string' && rawDate.includes('T')) {
+    formattedDate = rawDate.slice(0, 10);
+  }
+
+  const pointsVal = act.points_awarded !== undefined && act.points_awarded !== null
+    ? act.points_awarded
+    : (act.points ? parseInt(String(act.points).replace(/[^\d]/g, ''), 10) || 0 : 0);
+
+  return {
+    id: act.activity_id || act.id,
+    activity_id: act.activity_id || act.id,
+    activityName: act.activity_name || act.activityName,
+    categoryName: act.category_name || act.categoryName,
+    categoryId: act.category_id || act.categoryId,
+    date: formattedDate,
+    activityDate: formattedDate,
+    quantity: quantityStr,
+    unit: act.unit || '',
+    statement: act.statement || act.description || '',
+    location: act.location || 'Campus',
+    photoUrl: act.photo_url || act.photoUrl || null,
+    status: act.status || 'Pending',
+    points: pointsVal > 0 ? `+${pointsVal}` : (act.status === 'Approved' ? `+${pointsVal}` : '—'),
+    pointsAwarded: pointsVal,
+    adminNote: act.admin_note || act.adminNote || '',
+    rejectionReason: act.rejection_reason || '',
+    createdAt: act.created_at || null,
+  };
+}
 
 export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = false }) {
   const [categories] = useState(ACTIVITY_CATEGORIES);
   const [activitiesList, setActivitiesList] = useState([]);
   const [userReports, setUserReports] = useState([]);
   const [userCampaigns, setUserCampaigns] = useState([]);
+  const [loading, setLoading] = useState(true);
 
   // Interaction State
   const [selectedCategoryForPicker, setSelectedCategoryForPicker] = useState(null);
@@ -39,11 +81,36 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
   const [activeFormActivity, setActiveFormActivity] = useState(null);
   const [showViewAllModal, setShowViewAllModal] = useState(false);
   const [activeFilterStatus, setActiveFilterStatus] = useState('All');
+  const [sortOrder, setSortOrder] = useState('newest'); // 'newest' | 'oldest'
+  const [selectedEvidenceUrl, setSelectedEvidenceUrl] = useState(null);
+
+  const loadActivitiesAndReports = async () => {
+    try {
+      const [actsRes, repsRes] = await Promise.all([
+        fetchMyActivitiesApi(),
+        fetchMyReportsApi(),
+      ]);
+      if (actsRes.success && Array.isArray(actsRes.activities)) {
+        setActivitiesList(actsRes.activities.map(normalizeActivity));
+      } else {
+        setActivitiesList(getStoredActivities(user).map(normalizeActivity));
+      }
+      if (repsRes.success && Array.isArray(repsRes.reports)) {
+        setUserReports(repsRes.reports);
+      } else {
+        setUserReports(getStoredReports(user));
+      }
+    } catch (err) {
+      setActivitiesList(getStoredActivities(user).map(normalizeActivity));
+      setUserReports(getStoredReports(user));
+    } finally {
+      setLoading(false);
+    }
+    setUserCampaigns(getJoinedCampaigns(user));
+  };
 
   useEffect(() => {
-    setActivitiesList(getStoredActivities(user));
-    setUserReports(getStoredReports(user));
-    setUserCampaigns(getJoinedCampaigns(user));
+    loadActivitiesAndReports();
   }, [user]);
 
   // Calculate dynamic stats strictly from user's records (zero for new users)
@@ -54,7 +121,7 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
   const totalEcoPoints = activitiesList
     .filter((a) => a.status === 'Approved')
     .reduce((acc, curr) => {
-      const pts = parseInt((curr.points || '').replace('+', '').replace('—', '0'), 10);
+      const pts = curr.pointsAwarded || parseInt((curr.points || '').replace('+', '').replace('—', '0'), 10);
       return acc + (isNaN(pts) ? 0 : pts);
     }, 0);
   const co2ImpactRecorded = calculateActivitiesCO2(activitiesList);
@@ -91,14 +158,16 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
 
   // Form submission success
   const handleActivitySubmitSuccess = (newRecord) => {
-    const updated = saveNewActivity(newRecord, user);
-    setActivitiesList(updated);
+    const normalized = normalizeActivity(newRecord);
+    setActivitiesList((prev) => [normalized, ...prev.filter(a => a.id !== normalized.id)]);
     handleCloseForm();
     onToast?.({
       type: 'success',
       title: 'Activity Logged!',
-      message: `Successfully recorded "${newRecord.activityName}" (${newRecord.points} points awarded).`,
+      message: `Successfully recorded "${normalized.activityName}". Status: Pending verification.`,
     });
+    // Re-sync with MySQL database
+    loadActivitiesAndReports();
   };
 
   const getStatusBadge = (status) => {
@@ -134,6 +203,17 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
           }`}>
             <XCircle className="w-3.5 h-3.5" />
             <span>Rejected</span>
+          </span>
+        );
+      case 'Under Review':
+        return (
+          <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${
+            isDarkMode
+              ? 'bg-[#132A3E] text-[#60A5FA] border border-[#1D4060]'
+              : 'bg-[#EFF6FF] text-[#2563EB] border border-[#BFDBFE]'
+          }`}>
+            <Clock className="w-3.5 h-3.5" />
+            <span>Under Review</span>
           </span>
         );
       case 'Flagged':
@@ -173,10 +253,16 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
     }
   };
 
-  const filteredActivities = activitiesList.filter((item) => {
-    if (activeFilterStatus === 'All') return true;
-    return item.status === activeFilterStatus;
-  });
+  const filteredActivities = activitiesList
+    .filter((item) => {
+      if (activeFilterStatus === 'All') return true;
+      return item.status === activeFilterStatus;
+    })
+    .sort((a, b) => {
+      const dateA = new Date(a.date || a.createdAt || 0).getTime();
+      const dateB = new Date(b.date || b.createdAt || 0).getTime();
+      return sortOrder === 'newest' ? dateB - dateA : dateA - dateB;
+    });
 
   return (
     <div className="w-full font-['Plus_Jakarta_Sans',sans-serif]">
@@ -624,9 +710,19 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
                           </div>
                         </td>
                         <td className="py-3.5 text-gray-400 text-right">
-                          <button className="p-1 hover:text-gray-700 dark:hover:text-white rounded-lg cursor-pointer">
-                            <MoreVertical className="w-4 h-4" />
-                          </button>
+                          {act.photoUrl ? (
+                            <button
+                              onClick={() => setSelectedEvidenceUrl(act.photoUrl)}
+                              className="p-1.5 hover:text-emerald-500 rounded-lg cursor-pointer transition-colors"
+                              title="View photo evidence"
+                            >
+                              <ImageIcon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                            </button>
+                          ) : (
+                            <button className="p-1 hover:text-gray-700 dark:hover:text-white rounded-lg cursor-pointer">
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -676,7 +772,7 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className={`w-full max-w-3xl rounded-3xl p-6 sm:p-7 border shadow-2xl max-h-[85vh] flex flex-col ${
+              className={`w-full max-w-4xl rounded-3xl p-6 sm:p-7 border shadow-2xl max-h-[88vh] flex flex-col ${
                 isDarkMode ? 'bg-[#122E23] border-[#1B4335] text-white' : 'bg-white border-[#E5E9E5] text-gray-800'
               }`}
             >
@@ -695,65 +791,153 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
                   onClick={() => setShowViewAllModal(false)}
                   className="w-8 h-8 rounded-full bg-gray-100 dark:bg-[#0D231C] text-gray-500 hover:text-gray-900 dark:hover:text-white flex items-center justify-center cursor-pointer"
                 >
-                  ✕
+                  <X className="w-4 h-4" />
                 </button>
               </div>
 
-              {/* Status Filters */}
-              <div className="flex items-center gap-2 mb-4 overflow-x-auto pb-1 text-xs">
-                {['All', 'Approved', 'Pending', 'Flagged', 'Rejected'].map((status) => (
+              {/* Filters & Sort Controls */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                {/* Status Filters */}
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+                  {['All', 'Pending', 'Under Review', 'Approved', 'Rejected'].map((status) => (
+                    <button
+                      key={status}
+                      onClick={() => setActiveFilterStatus(status)}
+                      className={`px-3 py-1.5 rounded-full font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        activeFilterStatus === status
+                          ? 'bg-[#16A34A] text-white shadow-xs'
+                          : isDarkMode
+                            ? 'bg-[#0D231C] text-gray-400 hover:text-white'
+                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      }`}
+                    >
+                      {status}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Sort Order Toggle */}
+                <div className="flex items-center gap-1.5 text-xs text-gray-400 flex-shrink-0 self-end sm:self-auto">
+                  <ArrowUpDown className="w-3.5 h-3.5" />
+                  <span>Sort:</span>
                   <button
-                    key={status}
-                    onClick={() => setActiveFilterStatus(status)}
-                    className={`px-3 py-1.5 rounded-full font-semibold transition-colors cursor-pointer ${
-                      activeFilterStatus === status
-                        ? 'bg-[#16A34A] text-white'
-                        : isDarkMode
-                          ? 'bg-[#0D231C] text-gray-400 hover:text-white'
-                          : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                    onClick={() => setSortOrder(sortOrder === 'newest' ? 'oldest' : 'newest')}
+                    className={`font-semibold underline cursor-pointer ${
+                      isDarkMode ? 'text-emerald-400' : 'text-emerald-600'
                     }`}
                   >
-                    {status}
+                    {sortOrder === 'newest' ? 'Newest first' : 'Oldest first'}
                   </button>
-                ))}
+                </div>
               </div>
 
               {/* Scrollable List */}
-              <div className="flex-1 overflow-y-auto divide-y divide-gray-100 dark:divide-[#1A3D2F]">
-                {filteredActivities.map((act) => (
-                  <div key={act.id} className="py-3 flex items-center justify-between gap-3 text-xs sm:text-sm">
-                    <div className="flex items-center gap-3">
-                      <div className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 border ${
-                        isDarkMode ? 'bg-[#0D231C] border-[#1E4336]' : 'bg-gray-50 border-gray-100'
-                      }`}>
-                        {getActivityIcon(act.categoryId)}
-                      </div>
-                      <div>
-                        <span className={`font-semibold block ${
-                          isDarkMode ? 'text-white' : 'text-gray-800'
-                        }`}>
-                          {act.activityName}
-                        </span>
-                        <div className="flex items-center gap-2 text-[11px] text-gray-400 mt-0.5">
-                          <span>{act.date}</span>
-                          <span>•</span>
-                          <span>{act.location || 'Campus'}</span>
-                          <span>•</span>
-                          <span className={`font-medium ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}>{act.quantity}</span>
+              <div className="flex-1 overflow-y-auto divide-y divide-gray-100 dark:divide-[#1A3D2F] pr-1">
+                {filteredActivities.length === 0 ? (
+                  <div className="py-12 text-center text-gray-400 text-xs">
+                    No activities matching this filter.
+                  </div>
+                ) : (
+                  filteredActivities.map((act) => (
+                    <div key={act.id} className="py-3.5 flex flex-col gap-2">
+                      <div className="flex items-start justify-between gap-3 text-xs sm:text-sm">
+                        <div className="flex items-start gap-3">
+                          <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 border mt-0.5 ${
+                            isDarkMode ? 'bg-[#0D231C] border-[#1E4336]' : 'bg-gray-50 border-gray-100'
+                          }`}>
+                            {getActivityIcon(act.categoryId)}
+                          </div>
+                          <div>
+                            <span className={`font-semibold block ${
+                              isDarkMode ? 'text-white' : 'text-gray-800'
+                            }`}>
+                              {act.activityName}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-gray-400 mt-0.5">
+                              <span>{act.date}</span>
+                              <span>•</span>
+                              <span>{act.categoryName}</span>
+                              <span>•</span>
+                              <span>{act.location || 'Campus'}</span>
+                              <span>•</span>
+                              <span className={`font-medium ${isDarkMode ? 'text-gray-300' : 'text-gray-600'}`}>{act.quantity}</span>
+                            </div>
+                            {act.statement && (
+                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 italic">
+                                &ldquo;{act.statement}&rdquo;
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-3 flex-shrink-0">
+                          {act.photoUrl && (
+                            <button
+                              onClick={() => setSelectedEvidenceUrl(act.photoUrl)}
+                              className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 flex items-center gap-1 cursor-pointer hover:bg-emerald-500/25 transition-colors"
+                              title="View photo evidence"
+                            >
+                              <ImageIcon className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Evidence</span>
+                            </button>
+                          )}
+                          {getStatusBadge(act.status)}
+                          <div className="flex items-center gap-1 font-bold text-[#16A34A] text-xs min-w-[45px] justify-end">
+                            <span>{act.points}</span>
+                            {act.points !== '—' && <Leaf className="w-3 h-3 fill-[#16A34A]" />}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-3">
-                      {getStatusBadge(act.status)}
-                      <div className="flex items-center gap-1 font-bold text-[#16A34A] text-xs">
-                        <span>{act.points}</span>
-                        {act.points !== '—' && <Leaf className="w-3 h-3 fill-[#16A34A]" />}
-                      </div>
+                      {/* Admin Note or Rejection Reason if present */}
+                      {(act.adminNote || act.rejectionReason) && (
+                        <div className={`mt-1 p-2.5 rounded-xl text-xs border ${
+                          act.status === 'Rejected'
+                            ? 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400'
+                            : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                        }`}>
+                          <span className="font-bold">
+                            {act.status === 'Rejected' ? 'Rejection Reason: ' : 'Admin Review Note: '}
+                          </span>
+                          <span>{act.rejectionReason || act.adminNote}</span>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Photo Evidence Lightbox Modal */}
+      <AnimatePresence>
+        {selectedEvidenceUrl && (
+          <div className="fixed inset-0 z-60 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              className="relative max-w-2xl w-full bg-black/60 rounded-3xl p-4 border border-white/20 shadow-2xl flex flex-col items-center"
+            >
+              <button
+                onClick={() => setSelectedEvidenceUrl(null)}
+                className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/20 hover:bg-white/40 text-white flex items-center justify-center cursor-pointer transition-colors"
+                aria-label="Close photo preview"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <div className="w-full max-h-[70vh] flex items-center justify-center overflow-hidden rounded-2xl mt-4">
+                <img
+                  src={selectedEvidenceUrl}
+                  alt="Activity photo evidence"
+                  className="max-h-[70vh] w-auto object-contain rounded-xl"
+                />
+              </div>
+              <span className="text-xs text-gray-300 mt-3 font-medium">
+                Uploaded Verification Photo Evidence
+              </span>
             </motion.div>
           </div>
         )}
