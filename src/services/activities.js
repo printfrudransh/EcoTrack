@@ -261,3 +261,63 @@ export async function fetchActivityHistoryApi(activityId) {
     return [];
   }
 }
+
+/**
+ * Fetch unified student environmental impact metrics from MySQL
+ */
+export async function fetchStudentImpactSummaryApi() {
+  try {
+    const res = await fetch(`${API_BASE}/impact/summary`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return { success: true, impact: data.impact };
+    }
+    return { success: false, impact: null };
+  } catch (err) {
+    console.error('[Activities Service] fetchStudentImpactSummaryApi error:', err);
+    return { success: false, impact: null };
+  }
+}
+
+/**
+ * Fetch student verified environmental impact records with calculation methodology
+ */
+export async function fetchStudentImpactHistoryApi() {
+  try {
+    const res = await fetch(`${API_BASE}/impact/history`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return { success: true, history: data.history || [] };
+    }
+    return { success: false, history: [] };
+  } catch (err) {
+    console.error('[Activities Service] fetchStudentImpactHistoryApi error:', err);
+    return { success: false, history: [] };
+  }
+}
+
+/**
+ * Fetch official Government of India calculation and emission factor registry
+ */
+export async function fetchOfficialFactorsApi() {
+  try {
+    const res = await fetch(`${API_BASE}/impact/factors`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return { success: true, factors: data.factors || [] };
+    }
+    return { success: false, factors: [] };
+  } catch (err) {
+    console.error('[Activities Service] fetchOfficialFactorsApi error:', err);
+    return { success: false, factors: [] };
+  }
+}

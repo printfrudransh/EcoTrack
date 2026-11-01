@@ -10,6 +10,9 @@ import {
   bulkActivityAction,
   getActivityHistory,
   getDepartmentsList,
+  getStudentImpactSummaryHandler,
+  getStudentImpactHistoryHandler,
+  getOfficialFactorsHandler,
 } from '../controllers/activityController.js';
 import { requireAuth, requireAdmin } from '../middleware/authMiddleware.js';
 import { uploadActivityPhoto, handleUpload } from '../middleware/uploadMiddleware.js';
@@ -36,6 +39,26 @@ router.get(
   '/summary',
   requireAuth,
   getStudentDashboardSummary
+);
+
+// 2c. Get student verified environmental impact summary (GoI Standards)
+router.get(
+  '/impact/summary',
+  requireAuth,
+  getStudentImpactSummaryHandler
+);
+
+// 2d. Get student verified environmental impact history with calculation methodology
+router.get(
+  '/impact/history',
+  requireAuth,
+  getStudentImpactHistoryHandler
+);
+
+// 2e. Get official GoI calculation factors registry (CEA, BEE, CWC, MoEFCC)
+router.get(
+  '/impact/factors',
+  getOfficialFactorsHandler
 );
 
 // 3. Administrator route: activity verification statistics (7 KPI cards)
@@ -75,6 +98,11 @@ router.get(
 
 // 8. Administrator route: update activity verification status
 router.patch(
+  '/:id/status',
+  requireAdmin,
+  updateActivityStatus
+);
+router.put(
   '/:id/status',
   requireAdmin,
   updateActivityStatus

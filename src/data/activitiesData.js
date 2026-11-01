@@ -193,8 +193,9 @@ export function saveNewActivity(activityData, userOrId) {
 }
 
 /**
- * Calculate genuine CO2 offset based strictly on approved logged activities.
- * Returns 0 if no approved activities exist.
+ * Calculate genuine CO2 emissions avoided based strictly on CEA Government of India standard:
+ * CO2 avoided (kg) = Verified electricity saved (kWh) × CEA grid emission factor (0.675 kg CO2/kWh).
+ * Per GoI guidelines, tree planting, waste recycling, and water are physical metrics and not converted into unverified CO2.
  */
 export function calculateActivitiesCO2(activitiesList = []) {
   if (!Array.isArray(activitiesList) || activitiesList.length === 0) return 0;
@@ -202,27 +203,26 @@ export function calculateActivitiesCO2(activitiesList = []) {
   const approved = activitiesList.filter((a) => a.status === 'Approved');
   if (approved.length === 0) return 0;
 
+  const CEA_GRID_EMISSION_FACTOR = 0.675; // kg CO2/kWh (CEA FY 2025-26 Version 22.0)
   let totalCO2 = 0;
+
   approved.forEach((act) => {
-    const qtyNum = parseFloat(act.quantity) || 1;
-    switch (act.categoryId) {
-      case 'tree-planting':
-        totalCO2 += qtyNum * 20; // ~20 kg CO2 absorbed per tree per year
-        break;
-      case 'waste-recycling':
-        totalCO2 += qtyNum * 1.5; // ~1.5 kg CO2 avoided per kg recycled
-        break;
-      case 'sustainable-transport':
-        totalCO2 += qtyNum * 0.15; // ~0.15 kg CO2 saved per km cycled/transit
-        break;
-      case 'energy-water':
-        totalCO2 += qtyNum * 1.2; // ~1.2 kg CO2 saved per conservation action
-        break;
-      default:
-        totalCO2 += 2.0;
-        break;
+    const qtyNum = parseFloat(act.quantity) || 0;
+    const cat = (act.categoryId || act.category_id || '').toLowerCase();
+    const actName = (act.activityName || act.activity_name || '').toLowerCase();
+    const unit = (act.unit || '').toLowerCase();
+
+    // Only electricity-related savings produce grid CO2 offset
+    if (cat.includes('energy') || cat.includes('water')) {
+      if (unit.includes('kwh')) {
+        totalCO2 += qtyNum * CEA_GRID_EMISSION_FACTOR;
+      } else if (unit.includes('hour') || actName.includes('light')) {
+        // Engineering estimate: 100W * hours / 1000 * 0.675
+        const kwh = (100 * (qtyNum || 2)) / 1000;
+        totalCO2 += kwh * CEA_GRID_EMISSION_FACTOR;
+      }
     }
   });
 
-  return Math.round(totalCO2 * 10) / 10;
+  return Math.round(totalCO2 * 100) / 100;
 }

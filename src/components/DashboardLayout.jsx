@@ -99,7 +99,7 @@ export default function DashboardLayout({
             <ReportIssuePage user={user} onToast={onToast} isDarkMode={isDarkMode} />
           )}
           {activeTab === 'impact' && (
-            <ImpactPlaceholder user={user} isDarkMode={isDarkMode} />
+            <ImpactPlaceholder user={user} isDarkMode={isDarkMode} onNavigateToTab={setActiveTab} />
           )}
           {activeTab === 'leaderboard' && (
             <LeaderboardPlaceholder user={user} isDarkMode={isDarkMode} />

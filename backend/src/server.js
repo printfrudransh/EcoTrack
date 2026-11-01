@@ -9,7 +9,12 @@ import activityRoutes from './routes/activityRoutes.js';
 import reportRoutes from './routes/reportRoutes.js';
 import campaignRoutes from './routes/campaignRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
-import { getStudentDashboardSummary } from './controllers/activityController.js';
+import {
+  getStudentDashboardSummary,
+  getStudentImpactSummaryHandler,
+  getStudentImpactHistoryHandler,
+  getOfficialFactorsHandler,
+} from './controllers/activityController.js';
 import { requireAuth } from './middleware/authMiddleware.js';
 import { initializeDatabase, pool } from './config/db.js';
 
@@ -74,6 +79,11 @@ app.use('/api/admin', adminRoutes);
 
 // Student dashboard summary endpoint
 app.get('/api/dashboard/summary', requireAuth, getStudentDashboardSummary);
+
+// Student environmental impact endpoints
+app.get('/api/impact/summary', requireAuth, getStudentImpactSummaryHandler);
+app.get('/api/impact/history', requireAuth, getStudentImpactHistoryHandler);
+app.get('/api/impact/factors', getOfficialFactorsHandler);
 
 // Health check endpoint
 app.get('/api/health', async (req, res) => {

@@ -1,5 +1,11 @@
 import { pool } from '../config/db.js';
 import { calculateActivityReward } from '../utils/pointsFormulaEvaluator.js';
+import {
+  recordActivityEnvironmentalImpacts,
+  removeActivityEnvironmentalImpacts,
+  getStudentImpactSummary,
+  getStudentImpactHistory,
+} from '../services/environmentalImpactService.js';
 
 // Valid Activity Categories
 const VALID_CATEGORIES = {
@@ -304,8 +310,21 @@ export async function getStudentDashboardSummary(req, res) {
       WHERE user_id = ?
     `, [userId]);
 
+    // 6. Verified Environmental Impacts from environmental_impacts
+    const [impactRows] = await pool.query(`
+      SELECT
+        COALESCE(SUM(CASE WHEN impact_type = 'waste_recycled' THEN impact_quantity ELSE 0 END), 0) AS verifiedWasteRecycledKg,
+        COALESCE(SUM(CASE WHEN impact_type = 'trees_planted' THEN impact_quantity ELSE 0 END), 0) AS verifiedTreesPlanted,
+        COALESCE(SUM(CASE WHEN impact_type = 'water_conserved' THEN impact_quantity ELSE 0 END), 0) AS verifiedWaterConservedL,
+        COALESCE(SUM(CASE WHEN impact_type = 'electricity_saved' THEN impact_quantity ELSE 0 END), 0) AS verifiedEnergySavedKWh,
+        COALESCE(SUM(CASE WHEN impact_type = 'co2_avoided' THEN impact_quantity ELSE 0 END), 0) AS estimatedCO2AvoidedKg
+      FROM environmental_impacts
+      WHERE student_id = ?
+    `, [userId]);
+
     const act = actCounts[0] || {};
     const rep = reportsRow[0] || {};
+    const imp = impactRows[0] || {};
 
     return res.status(200).json({
       success: true,
@@ -319,6 +338,11 @@ export async function getStudentDashboardSummary(req, res) {
         issuesReported: Number(rep.issuesReported) || 0,
         resolvedReports: Number(rep.resolvedReports) || 0,
         campusRank: rankRows.length > 0 ? `#${rankRows[0].rank_num}` : 'Not ranked',
+        co2ImpactRecorded: Math.round(Number(imp.estimatedCO2AvoidedKg) * 100) / 100,
+        verifiedWasteRecycledKg: Math.round(Number(imp.verifiedWasteRecycledKg) * 100) / 100,
+        verifiedTreesPlanted: Math.round(Number(imp.verifiedTreesPlanted)),
+        verifiedWaterConservedL: Math.round(Number(imp.verifiedWaterConservedL) * 10) / 10,
+        verifiedEnergySavedKWh: Math.round(Number(imp.verifiedEnergySavedKWh) * 100) / 100,
       },
     });
   } catch (err) {
@@ -704,6 +728,18 @@ export async function updateActivityStatus(req, res) {
       ]
     );
 
+    // Calculate and record Government of India verified environmental impacts
+    if (status === 'Approved') {
+      await recordActivityEnvironmentalImpacts({
+        ...currentActivity,
+        status: 'Approved',
+        points_awarded: pointsToAward,
+      }, connection);
+    } else if (currentActivity.status === 'Approved' && status !== 'Approved') {
+      // Reversal: remove verified environmental impacts
+      await removeActivityEnvironmentalImpacts(activityId, connection);
+    }
+
     // Record in history
     const historyNote =
       adminNote ||
@@ -885,6 +921,17 @@ export async function bulkActivityAction(req, res) {
         ]
       );
 
+      // Record or reverse environmental impacts in bulk
+      if (targetStatus === 'Approved') {
+        await recordActivityEnvironmentalImpacts({
+          ...act,
+          status: 'Approved',
+          points_awarded: pts,
+        }, connection);
+      } else if (act.status === 'Approved' && targetStatus !== 'Approved') {
+        await removeActivityEnvironmentalImpacts(id, connection);
+      }
+
       await connection.query(
         `INSERT INTO activity_status_history (activity_id, status, note, changed_by)
          VALUES (?, ?, ?, ?)`,
@@ -975,6 +1022,71 @@ export async function getDepartmentsList(req, res) {
     return res.status(500).json({
       success: false,
       error: 'Could not retrieve departments list.',
+    });
+  }
+}
+
+/**
+ * GET /api/activities/impact/summary
+ * Unified student environmental impact summary
+ */
+export async function getStudentImpactSummaryHandler(req, res) {
+  try {
+    const userId = req.session.user.userId;
+    const summary = await getStudentImpactSummary(userId);
+    return res.status(200).json({
+      success: true,
+      impact: summary,
+      summary,
+    });
+  } catch (err) {
+    console.error('[Activity Controller Error] getStudentImpactSummaryHandler:', err);
+    return res.status(500).json({
+      success: false,
+      error: 'Could not fetch student environmental impact summary.',
+    });
+  }
+}
+
+/**
+ * GET /api/activities/impact/history
+ * Verified student environmental impact audit log
+ */
+export async function getStudentImpactHistoryHandler(req, res) {
+  try {
+    const userId = req.session.user.userId;
+    const history = await getStudentImpactHistory(userId);
+    return res.status(200).json({
+      success: true,
+      history,
+    });
+  } catch (err) {
+    console.error('[Activity Controller Error] getStudentImpactHistoryHandler:', err);
+    return res.status(500).json({
+      success: false,
+      error: 'Could not fetch student environmental impact history.',
+    });
+  }
+}
+
+/**
+ * GET /api/activities/impact/factors
+ * Official Government of India calculation and emission factor registry
+ */
+export async function getOfficialFactorsHandler(req, res) {
+  try {
+    const [rows] = await pool.query(`
+      SELECT * FROM environmental_factors WHERE is_active = 1 ORDER BY factor_id ASC
+    `);
+    return res.status(200).json({
+      success: true,
+      factors: rows,
+    });
+  } catch (err) {
+    console.error('[Activity Controller Error] getOfficialFactorsHandler:', err);
+    return res.status(500).json({
+      success: false,
+      error: 'Could not load official environmental factors.',
     });
   }
 }

@@ -524,9 +524,82 @@ export async function initializeDatabase() {
       console.log('[MySQL] Seeded campaigns table.');
     }
 
+    // 16. Official Environmental Factors Registry (Government of India Baseline Standards)
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS environmental_factors (
+        factor_id INT AUTO_INCREMENT PRIMARY KEY,
+        factor_key VARCHAR(100) UNIQUE NOT NULL,
+        factor_name VARCHAR(255) NOT NULL,
+        category VARCHAR(50) NOT NULL,
+        numerical_value DECIMAL(10, 4) NOT NULL,
+        unit VARCHAR(50) NOT NULL,
+        financial_year VARCHAR(20) NOT NULL,
+        version VARCHAR(50) NOT NULL,
+        authority VARCHAR(255) NOT NULL,
+        source_url VARCHAR(500) NOT NULL,
+        methodology_description TEXT DEFAULT NULL,
+        is_active TINYINT(1) DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_ef_cat (category),
+        INDEX idx_ef_key (factor_key)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
 
+    // 17. Student Environmental Impacts Table (Campus Verified Physical Metrics)
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS environmental_impacts (
+        impact_id INT AUTO_INCREMENT PRIMARY KEY,
+        student_id INT NOT NULL,
+        activity_id INT NOT NULL,
+        impact_type ENUM('co2_avoided', 'electricity_saved', 'water_conserved', 'waste_recycled', 'trees_planted') NOT NULL,
+        waste_type VARCHAR(50) DEFAULT NULL,
+        impact_quantity DECIMAL(12, 4) NOT NULL,
+        impact_unit VARCHAR(50) NOT NULL,
+        baseline_value DECIMAL(12, 4) DEFAULT NULL,
+        actual_value DECIMAL(12, 4) DEFAULT NULL,
+        calculation_method VARCHAR(100) NOT NULL,
+        calculation_formula VARCHAR(255) NOT NULL,
+        emission_factor DECIMAL(10, 4) DEFAULT NULL,
+        emission_factor_unit VARCHAR(50) DEFAULT NULL,
+        emission_factor_source VARCHAR(255) DEFAULT NULL,
+        emission_factor_version VARCHAR(50) DEFAULT NULL,
+        applicable_financial_year VARCHAR(20) DEFAULT NULL,
+        source_url VARCHAR(500) DEFAULT NULL,
+        is_estimated TINYINT(1) DEFAULT 0,
+        equipment_name VARCHAR(100) DEFAULT NULL,
+        rated_power_watts DECIMAL(10, 2) DEFAULT NULL,
+        operating_hours DECIMAL(10, 2) DEFAULT NULL,
+        assumptions TEXT DEFAULT NULL,
+        verification_status ENUM('Verified', 'Estimated', 'Unquantifiable') DEFAULT 'Verified',
+        calculated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uk_act_impact (activity_id, impact_type),
+        INDEX idx_ei_student (student_id),
+        INDEX idx_ei_act (activity_id),
+        INDEX idx_ei_type (impact_type),
+        INDEX idx_ei_date (calculated_at),
+        FOREIGN KEY (student_id) REFERENCES users(user_id) ON DELETE CASCADE,
+        FOREIGN KEY (activity_id) REFERENCES activities(activity_id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
 
-
+    // Seed default official factors if table is empty
+    const [factorCount] = await connection.query(`SELECT COUNT(*) as count FROM environmental_factors`);
+    if (factorCount[0].count === 0) {
+      await connection.query(`
+        INSERT INTO environmental_factors
+        (factor_key, factor_name, category, numerical_value, unit, financial_year, version, authority, source_url, methodology_description)
+        VALUES
+        ('CEA_GRID_ELECTRICITY_2025_26', 'CEA Indian National Grid Weighted-Average Emission Factor (FY 2025-26)', 'electricity', 0.6750, 'kg CO2/kWh', '2025-26', 'Version 22.0', 'Central Electricity Authority (CEA), Ministry of Power, Government of India', 'https://cea.nic.in/cdm-co2-baseline-database/?lang=en', 'CO2 avoided (kg) = Verified electricity saved (kWh) × CEA grid emission factor (0.675 kg CO2/kWh). Based on Central Electricity Authority CDM CO2 Baseline Database Version 22.0 user guide.'),
+        ('BEE_ENERGY_CONSERVATION', 'Bureau of Energy Efficiency Impact Assessment Protocol', 'energy', 1.0000, 'kWh', '2025-26', 'BEE Impact Assessment June 2023', 'Bureau of Energy Efficiency (BEE), Ministry of Power, Government of India', 'https://beeindia.gov.in/', 'Energy saved (kWh) = Baseline electricity consumption (kWh) - Actual electricity consumption (kWh), or Equipment Power (W) × Operating hours ÷ 1000.'),
+        ('CWC_WATER_CONSERVATION', 'CWC / Ministry of Jal Shakti Water Balance Audit Methodology', 'water', 1.0000, 'L', '2025-26', 'Draft Guideline 2023', 'Central Water Commission (CWC), Ministry of Jal Shakti, Government of India', 'https://cwc.gov.in/sites/default/files/DraftGuideline_Water_Audit.pdf', 'Water saved (L) = Baseline water use (L) - Actual water use (L), or verified meter reduction.'),
+        ('MOEFCC_SWM_RECYCLING', 'Solid Waste Management Rules 2016 Material Diversion Protocol', 'waste', 1.0000, 'kg', '2025-26', 'SWM Rules 2016', 'Ministry of Environment, Forest and Climate Change (MoEFCC), Government of India', 'https://moef.gov.in/', 'Physical material segregated and diverted from municipal landfill streams in kilograms. Separated by waste stream.'),
+        ('MOEFCC_TREE_AFFORESTATION', 'National Afforestation Protocol Direct Verified Count', 'trees', 1.0000, 'trees', '2025-26', 'NAP Guidelines', 'Ministry of Environment, Forest and Climate Change (MoEFCC), Government of India', 'https://moef.gov.in/', 'Verified physical count of native saplings planted and monitored on campus. Carbon sequestration accounted separately.')
+      `);
+      console.log('[MySQL] Seeded environmental_factors table with official Indian standards.');
+    }
 
     connection.release();
 

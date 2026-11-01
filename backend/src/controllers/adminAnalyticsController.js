@@ -182,57 +182,24 @@ export async function getCarbonAnalytics(req, res) {
   try {
     const { whereClause, params } = buildCommonFilters(req.query);
 
-    // Fetch approved activities with carbon factor inputs
+    // Fetch verified CO2 impact records from environmental_impacts table
     const [rows] = await pool.query(`
       SELECT
-        a.activity_id,
-        a.category_id,
+        ei.impact_quantity as co2e,
+        ei.calculated_at as created_at,
         a.category_name,
-        a.activity_name,
-        a.quantity,
-        a.unit,
-        a.created_at,
-        u.department,
         c.title as campaignName
-      FROM activities a
-      JOIN users u ON a.user_id = u.user_id
+      FROM environmental_impacts ei
+      JOIN activities a ON ei.activity_id = a.activity_id
+      JOIN users u ON ei.student_id = u.user_id
       LEFT JOIN campaigns c ON a.campaign_id = c.campaign_id
-      WHERE a.status = 'Approved' ${whereClause}
+      WHERE ei.impact_type = 'co2_avoided' ${whereClause}
     `, params);
-
-    // Documented emission calculation function
-    function calcCarbonCo2e(act) {
-      const q = parseFloat(act.quantity) || 0;
-      if (q <= 0) return 0;
-
-      if (act.category_id === 'tree-planting') {
-        return q * 21.77; // 21.77 kg CO2e / tree / yr
-      }
-      if (act.category_id === 'waste-recycling') {
-        const text = `${act.activity_name} ${act.unit}`.toLowerCase();
-        if (text.includes('metal') || text.includes('aluminium')) return q * 9.13;
-        if (text.includes('plastic')) return q * 1.53;
-        if (text.includes('paper')) return q * 1.37;
-        if (text.includes('glass')) return q * 0.31;
-        if (text.includes('organic') || text.includes('compost')) return q * 0.52;
-        return q * 1.85; // general recycling
-      }
-      if (act.category_id === 'sustainable-transport') {
-        return q * 0.171; // 0.171 kg CO2e / km vs passenger vehicle
-      }
-      if (act.unit?.includes('kWh') || act.activity_name?.toLowerCase().includes('light')) {
-        return q * 0.82; // 0.82 kg CO2e / kWh
-      }
-      if (act.unit?.includes('litre') || act.activity_name?.toLowerCase().includes('water')) {
-        return q * 0.000376; // 0.000376 kg CO2e / L
-      }
-      return 0;
-    }
 
     let totalCo2e = 0;
     let monthlyCo2e = 0;
     let yearlyCo2e = 0;
-    let contributingCount = 0;
+    let contributingCount = rows.length;
 
     const currentYear = new Date().getFullYear();
     const currentMonth = new Date().getMonth() + 1;
@@ -242,112 +209,82 @@ export async function getCarbonAnalytics(req, res) {
     const timeMap = new Map();
     const campMap = new Map();
 
-    for (const act of rows) {
-      const co2e = calcCarbonCo2e(act);
-      if (co2e > 0) {
-        totalCo2e += co2e;
-        contributingCount++;
+    for (const r of rows) {
+      const co2e = parseFloat(r.co2e) || 0;
+      totalCo2e += co2e;
 
-        const d = new Date(act.created_at);
-        if (d.getFullYear() === currentYear) {
-          yearlyCo2e += co2e;
-          if (d.getMonth() + 1 === currentMonth) {
-            monthlyCo2e += co2e;
-          }
+      const d = new Date(r.created_at);
+      if (d.getFullYear() === currentYear) {
+        yearlyCo2e += co2e;
+        if (d.getMonth() + 1 === currentMonth) {
+          monthlyCo2e += co2e;
         }
-
-        // Category breakdown
-        const cat = act.category_name || 'Other';
-        catMap.set(cat, (catMap.get(cat) || 0) + co2e);
-
-        // Time series (month)
-        const moKey = `${d.toLocaleString('en-US', { month: 'short' })} ${d.getFullYear()}`;
-        timeMap.set(moKey, (timeMap.get(moKey) || 0) + co2e);
-
-        // Campaign comparison
-        const camp = act.campaignName || 'General Campus Initiatives';
-        campMap.set(camp, (campMap.get(camp) || 0) + co2e);
       }
+
+      // Category breakdown
+      const cat = r.category_name || 'Energy & Water Conservation';
+      catMap.set(cat, (catMap.get(cat) || 0) + co2e);
+
+      // Time series (month)
+      const moKey = `${d.toLocaleString('en-US', { month: 'short' })} ${d.getFullYear()}`;
+      timeMap.set(moKey, (timeMap.get(moKey) || 0) + co2e);
+
+      // Campaign comparison
+      const camp = r.campaignName || 'General Campus Initiatives';
+      campMap.set(camp, (campMap.get(camp) || 0) + co2e);
     }
 
-    // Documented emission factors methodology metadata
+    // Documented emission factors methodology metadata per Government of India standards
     const methodology = [
       {
-        activityType: 'Tree Planting & Urban Forestry',
-        factorValue: '21.77',
-        unit: 'kg CO₂e / tree / year',
-        source: 'US Forest Service Urban Forest Carbon Model & IPCC AFOLU Guidelines',
-        assumptions: 'Average annual carbon sequestration rate for healthy native saplings across a 10-year growth horizon.',
-        method: 'Multiply verified native tree count by annual sequestration constant.',
-        lastUpdated: '2026-01-15'
+        activityType: 'Electricity Conservation (Grid CO₂ Avoided)',
+        factorValue: '0.675',
+        unit: 'kg CO₂ / kWh saved',
+        source: 'Central Electricity Authority (CEA), Ministry of Power, Government of India (Version 22.0, FY 2025–26)',
+        assumptions: 'National grid weighted-average emission factor from CEA CDM CO2 Baseline Database.',
+        method: 'CO₂ avoided (kg) = Verified electricity saved (kWh) × CEA grid emission factor (0.675 kg CO₂/kWh).',
+        lastUpdated: '2026-03-31'
       },
       {
-        activityType: 'Recycling – Mixed Waste',
-        factorValue: '1.85',
-        unit: 'kg CO₂e / kg recycled',
-        source: 'US EPA Waste Reduction Model (WARM) v15',
-        assumptions: 'Avoids landfill methane generation and displaces primary manufacturing energy.',
-        method: 'Multiply verified waste quantity (kg) by WARM displacement factor.',
-        lastUpdated: '2026-01-15'
+        activityType: 'Waste Recycling (Solid Waste Management Rules 2016)',
+        factorValue: 'Physical kg',
+        unit: 'kg segregated material',
+        source: 'Ministry of Environment, Forest and Climate Change (MoEFCC), Government of India',
+        assumptions: 'Physical material diverted from campus landfill streams. Not converted to unverified CO₂ figures per GoI standards.',
+        method: 'Direct verified weight of segregated recyclable material.',
+        lastUpdated: '2026-03-31'
       },
       {
-        activityType: 'Recycling – Metal & Aluminium',
-        factorValue: '9.13',
-        unit: 'kg CO₂e / kg recycled',
-        source: 'International Aluminium Institute (IAI) & DEFRA 2023',
-        assumptions: 'Secondary remelting requires ~95% less electrical energy than virgin bauxite smelting.',
-        method: 'Weight of recycled aluminium (kg) multiplied by metallurgical delta.',
-        lastUpdated: '2026-01-15'
+        activityType: 'Tree Planting & Afforestation',
+        factorValue: 'Count',
+        unit: 'native trees',
+        source: 'National Afforestation Protocol, MoEFCC, Government of India',
+        assumptions: 'Physical count of surviving native trees. Carbon sequestration accounted separately.',
+        method: 'Direct verified planting count.',
+        lastUpdated: '2026-03-31'
       },
       {
-        activityType: 'Recycling – Rigid & Film Plastics',
-        factorValue: '1.53',
-        unit: 'kg CO₂e / kg recycled',
-        source: 'Association of Plastic Recyclers & DEFRA 2023',
-        assumptions: 'Displaces virgin petroleum-derived polymer synthesis with closed-loop reprocessing.',
-        method: 'Net mechanical recycling credit minus extrusion energy.',
-        lastUpdated: '2026-01-15'
-      },
-      {
-        activityType: 'Sustainable Transport (Cycling / Walking)',
-        factorValue: '0.171',
-        unit: 'kg CO₂e / km avoided',
-        source: 'UK DEFRA GHG Conversion Factors – Average Passenger Car',
-        assumptions: 'Direct displacement of single-occupancy petrol/diesel car commuter trip.',
-        method: 'Verified GPS / log distance (km) multiplied by tailpipe emission coefficient.',
-        lastUpdated: '2026-01-15'
-      },
-      {
-        activityType: 'Energy Conservation (Grid Electricity)',
-        factorValue: '0.82',
-        unit: 'kg CO₂e / kWh saved',
-        source: 'Central Electricity Authority (CEA) CO₂ Baseline Database Version 19',
-        assumptions: 'Displaces regional grid thermal power generation mix at campus distribution level.',
-        method: 'Verified kilowatt-hours (kWh) conserved multiplied by CEA combined margin.',
-        lastUpdated: '2026-01-15'
-      },
-      {
-        activityType: 'Water Conservation',
-        factorValue: '0.000376',
-        unit: 'kg CO₂e / litre conserved',
-        source: 'Water UK & UK Environment Agency Municipal Pumping Benchmark',
-        assumptions: 'Accounts for municipal water intake, filtration, pressurization, and wastewater treatment.',
-        method: 'Verified litres conserved multiplied by volumetric municipal pumping intensity.',
-        lastUpdated: '2026-01-15'
+        activityType: 'Water Conservation (Water Audit Protocol)',
+        factorValue: 'Physical L',
+        unit: 'litres conserved',
+        source: 'Central Water Commission (CWC), Ministry of Jal Shakti, Government of India',
+        assumptions: 'Measured domestic/campus water volume saved against established baseline.',
+        method: 'Water saved (L) = Baseline consumption - Actual consumption.',
+        lastUpdated: '2026-03-31'
       }
     ];
 
     return res.status(200).json({
       success: true,
       kpis: {
-        totalCo2eAvoidedKg: Math.round(totalCo2e * 10) / 10,
-        monthlyCo2eAvoidedKg: Math.round(monthlyCo2e * 10) / 10,
-        yearlyCo2eAvoidedKg: Math.round(yearlyCo2e * 10) / 10,
+        totalCo2eAvoidedKg: Math.round(totalCo2e * 100) / 100,
+        monthlyCo2eAvoidedKg: Math.round(monthlyCo2e * 100) / 100,
+        yearlyCo2eAvoidedKg: Math.round(yearlyCo2e * 100) / 100,
         contributingActivities: contributingCount,
       },
-      co2eOverTime: Array.from(timeMap.entries()).map(([label, value]) => ({ label, value: Math.round(value * 10) / 10 })),
-      categoryWiseCo2e: Array.from(catMap.entries()).map(([label, value]) => ({ label, value: Math.round(value * 10) / 10 })),
-      campaignWiseCo2e: Array.from(campMap.entries()).map(([label, value]) => ({ label, value: Math.round(value * 10) / 10 })),
+      co2eOverTime: Array.from(timeMap.entries()).map(([label, value]) => ({ label, value: Math.round(value * 100) / 100 })),
+      categoryWiseCo2e: Array.from(catMap.entries()).map(([label, value]) => ({ label, value: Math.round(value * 100) / 100 })),
+      campaignWiseCo2e: Array.from(campMap.entries()).map(([label, value]) => ({ label, value: Math.round(value * 100) / 100 })),
       methodology,
     });
   } catch (err) {
