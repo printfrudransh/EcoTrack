@@ -78,8 +78,12 @@ export function fetchWasteAnalyticsApi(params = {}) {
   return getJson('/analytics/waste', params);
 }
 
+export function fetchTransportAnalyticsApi(params = {}) {
+  return getJson('/analytics/transport', params);
+}
+
 export function fetchCarbonAnalyticsApi(params = {}) {
-  return getJson('/analytics/carbon', params);
+  return getJson('/analytics/transport', params);
 }
 
 export function fetchWaterEnergyAnalyticsApi(params = {}) {

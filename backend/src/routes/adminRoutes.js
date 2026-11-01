@@ -8,6 +8,7 @@ import {
 } from '../controllers/adminOverviewController.js';
 import {
   getWasteAnalytics,
+  getTransportAnalytics,
   getCarbonAnalytics,
   getWaterEnergyAnalytics,
   getCategoryAnalytics,
@@ -38,8 +39,9 @@ router.get('/overview/environmental-impact', getEnvironmentalImpact);
 router.get('/overview/recent-actions', getRecentAdminActions);
 router.get('/overview/campaign-summary', getCampaignSummary);
 
-// 2. Overview Analytics (7 dedicated pages)
+// 2. Overview Analytics
 router.get('/analytics/waste', getWasteAnalytics);
+router.get('/analytics/transport', getTransportAnalytics);
 router.get('/analytics/carbon', getCarbonAnalytics);
 router.get('/analytics/water-energy', getWaterEnergyAnalytics);
 router.get('/analytics/categories', getCategoryAnalytics);

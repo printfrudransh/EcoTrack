@@ -362,9 +362,11 @@ export default function ActivityFormPanel({
                       : 'bg-white border-[#BAE6FD] text-gray-800 focus:border-[#0284C7]'
                   }`}
                 >
-                  <option value="Petrol Car">Petrol Car (~120 g CO₂/km)</option>
-                  <option value="Petrol Two-Wheeler">Petrol Two-Wheeler / Motorbike (~40 g CO₂/km)</option>
-                  <option value="None">None / Not Applicable (No CO₂ estimation)</option>
+                  <option value="Petrol Car">Petrol car</option>
+                  <option value="Petrol Two-Wheeler">Petrol two-wheeler</option>
+                  <option value="Public Transport">Public transport</option>
+                  <option value="Other">Other</option>
+                  <option value="Not applicable / Not sure">Not applicable / Not sure</option>
                 </select>
                 <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>

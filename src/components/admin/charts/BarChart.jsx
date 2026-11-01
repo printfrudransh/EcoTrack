@@ -182,8 +182,9 @@ export default function BarChart({
             const x = paddingLeft + hoveredIndex * slotWidth + slotWidth / 2;
             const y = paddingTop + chartHeight - barHeight;
 
-            const tipW = 86;
-            const tipH = 44;
+            const hasExtraMeta = item.activityCount !== undefined || item.studentCount !== undefined;
+            const tipW = hasExtraMeta ? 124 : 86;
+            const tipH = hasExtraMeta ? 58 : 44;
             const tipX = Math.max(10, Math.min(svgWidth - tipW - 10, x - tipW / 2));
             const tipY = Math.max(6, y - tipH - 10);
 
@@ -212,21 +213,31 @@ export default function BarChart({
                 {/* Tooltip Content */}
                 <text
                   x={tipX + tipW / 2}
-                  y={tipY + 16}
+                  y={tipY + 14}
                   textAnchor="middle"
-                  className="text-[10px] font-medium fill-gray-500 dark:fill-gray-400"
+                  className="text-[10px] font-semibold fill-gray-500 dark:fill-gray-400"
                 >
                   {item.date || item.label}
                 </text>
                 {/* Green Dot + Value */}
-                <circle cx={tipX + 16} cy={tipY + 28} r="3" fill="#16A34A" />
+                <circle cx={tipX + 14} cy={tipY + 28} r="3" fill="#16A34A" />
                 <text
-                  x={tipX + 24}
+                  x={tipX + 22}
                   y={tipY + 32}
                   className="text-[12px] font-bold fill-gray-900 dark:fill-white font-['Outfit']"
                 >
                   {item.value} {unit}
                 </text>
+                {hasExtraMeta && (
+                  <text
+                    x={tipX + tipW / 2}
+                    y={tipY + 46}
+                    textAnchor="middle"
+                    className="text-[9px] font-medium fill-gray-400 dark:fill-gray-400"
+                  >
+                    {item.activityCount || 0} acts • {item.studentCount || 0} students
+                  </text>
+                )}
               </g>
             );
           })()

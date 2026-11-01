@@ -452,7 +452,7 @@ export default function AdminOverviewView({
 
         {/* ROW 2: Card 7 - Water Conserved (L) */}
         <div
-          onClick={() => onNavigateTab?.('analytics-water-energy')}
+          onClick={() => onNavigateTab?.('analytics-categories')}
           className="p-5 rounded-2xl border border-[#DCEBDD] dark:border-[#1E4336] bg-white dark:bg-[#0B231B] shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer flex items-center justify-between"
         >
           <div className="flex flex-col justify-between h-full">
@@ -481,7 +481,7 @@ export default function AdminOverviewView({
 
         {/* ROW 2: Card 8 - Energy Saved (kWh) */}
         <div
-          onClick={() => onNavigateTab?.('analytics-water-energy')}
+          onClick={() => onNavigateTab?.('analytics-categories')}
           className="p-5 rounded-2xl border border-[#DCEBDD] dark:border-[#1E4336] bg-white dark:bg-[#0B231B] shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all cursor-pointer flex items-center justify-between"
         >
           <div className="flex flex-col justify-between h-full">

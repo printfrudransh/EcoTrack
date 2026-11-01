@@ -48,6 +48,7 @@ export default function AnalyticsFilters({
                 className="px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-[#1E4336] bg-gray-50 dark:bg-[#071813] font-medium text-gray-800 dark:text-gray-200 cursor-pointer focus:outline-emerald-500"
               >
                 <option value="Daily">Daily</option>
+                <option value="Weekly">Weekly</option>
                 <option value="Monthly">Monthly</option>
                 <option value="Yearly">Yearly</option>
               </select>

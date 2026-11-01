@@ -18,6 +18,7 @@ import {
   ChevronDown,
   ChevronRight,
   Recycle,
+  Bike,
   CloudSun,
   Droplet,
   Layers,
@@ -37,8 +38,7 @@ import AdminOverviewView from './admin/AdminOverviewView';
 import ActivityVerificationView from './admin/ActivityVerificationView';
 import ReportsManagementView from './admin/ReportsManagementView';
 import WasteRecyclingAnalytics from './admin/analytics/WasteRecyclingAnalytics';
-import CarbonImpactAnalytics from './admin/analytics/CarbonImpactAnalytics';
-import WaterEnergyAnalytics from './admin/analytics/WaterEnergyAnalytics';
+import SustainableTransportAnalytics from './admin/analytics/SustainableTransportAnalytics';
 import CategoryWiseImpact from './admin/analytics/CategoryWiseImpact';
 import CampusParticipation from './admin/analytics/CampusParticipation';
 import CampaignPerformanceAnalytics from './admin/analytics/CampaignPerformanceAnalytics';
@@ -59,24 +59,29 @@ export default function AdminDashboard({
 }) {
   // Navigation active tab:
   // 'overview' | 'activities' | 'users' | 'reports' | 'campaigns' | 'points' | 'audit-logs' |
-  // 'analytics-waste' | 'analytics-carbon' | 'analytics-water-energy' | 'analytics-categories' |
+  // 'analytics-waste' | 'analytics-transport' | 'analytics-categories' |
   // 'analytics-participation' | 'analytics-campaigns' | 'analytics-reports'
   const validAdminTabs = [
     'overview', 'activities', 'users', 'reports', 'campaigns', 'points', 'audit-logs',
-    'analytics-waste', 'analytics-carbon', 'analytics-water-energy', 'analytics-categories',
+    'analytics-waste', 'analytics-transport', 'analytics-categories',
     'analytics-participation', 'analytics-campaigns', 'analytics-reports'
   ];
+
+  const normalizeAdminTab = (raw) => {
+    if (raw === 'analytics-water-energy') return 'overview';
+    if (raw === 'analytics-carbon') return 'analytics-transport';
+    return validAdminTabs.includes(raw) ? raw : 'overview';
+  };
+
   const [activeTab, setActiveTab] = useState(() => {
     const rawHash = window.location.hash.replace('#', '');
-    return validAdminTabs.includes(rawHash) ? rawHash : 'overview';
+    return normalizeAdminTab(rawHash);
   });
 
   useEffect(() => {
     const onHashChange = () => {
       const rawHash = window.location.hash.replace('#', '');
-      if (validAdminTabs.includes(rawHash)) {
-        setActiveTab(rawHash);
-      }
+      setActiveTab(normalizeAdminTab(rawHash));
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -368,27 +373,15 @@ export default function AdminDashboard({
                   </button>
 
                   <button
-                    onClick={() => handleNavClick('analytics-carbon')}
+                    onClick={() => handleNavClick('analytics-transport')}
                     className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-[11px] transition-all cursor-pointer text-left ${
-                      activeTab === 'analytics-carbon'
+                      activeTab === 'analytics-transport' || activeTab === 'analytics-carbon'
                         ? 'bg-emerald-600/30 text-emerald-300 font-bold border border-emerald-500/40'
                         : 'text-gray-400 hover:bg-[#0B2C1F] hover:text-gray-200'
                     }`}
                   >
-                    <CloudSun className="w-3.5 h-3.5 shrink-0" />
-                    <span>Carbon Impact Analytics</span>
-                  </button>
-
-                  <button
-                    onClick={() => handleNavClick('analytics-water-energy')}
-                    className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-[11px] transition-all cursor-pointer text-left ${
-                      activeTab === 'analytics-water-energy'
-                        ? 'bg-emerald-600/30 text-emerald-300 font-bold border border-emerald-500/40'
-                        : 'text-gray-400 hover:bg-[#0B2C1F] hover:text-gray-200'
-                    }`}
-                  >
-                    <Droplet className="w-3.5 h-3.5 shrink-0" />
-                    <span>Water & Energy Analytics</span>
+                    <Bike className="w-3.5 h-3.5 shrink-0" />
+                    <span>Sustainable Transport Analytics</span>
                   </button>
 
                   <button
@@ -677,12 +670,8 @@ export default function AdminDashboard({
             <WasteRecyclingAnalytics isDarkMode={isDarkMode} />
           )}
 
-          {activeTab === 'analytics-carbon' && (
-            <CarbonImpactAnalytics isDarkMode={isDarkMode} />
-          )}
-
-          {activeTab === 'analytics-water-energy' && (
-            <WaterEnergyAnalytics isDarkMode={isDarkMode} />
+          {(activeTab === 'analytics-transport' || activeTab === 'analytics-carbon') && (
+            <SustainableTransportAnalytics isDarkMode={isDarkMode} />
           )}
 
           {activeTab === 'analytics-categories' && (

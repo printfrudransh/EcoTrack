@@ -176,7 +176,378 @@ export async function getWasteAnalytics(req, res) {
 }
 
 // =========================================================================
-// 2. CARBON IMPACT ANALYTICS
+// 2. SUSTAINABLE TRANSPORT ANALYTICS (DATABASE-DRIVEN)
+// =========================================================================
+export async function getTransportAnalytics(req, res) {
+  try {
+    const {
+      period = 'Monthly',
+      startDate,
+      endDate,
+      department,
+      campaignId,
+    } = req.query;
+
+    const conditions = [];
+    const params = [];
+
+    // Filter by department if selected
+    if (department && department !== 'All') {
+      conditions.push(`u.department = ?`);
+      params.push(department);
+    }
+
+    // Filter by campaign if selected
+    if (campaignId && campaignId !== 'All') {
+      conditions.push(`a.campaign_id = ?`);
+      params.push(campaignId);
+    }
+
+    // Date filtering
+    let prevCondition = null;
+    let prevParams = [];
+
+    if (startDate || endDate) {
+      if (startDate) {
+        conditions.push(`DATE(a.created_at) >= ?`);
+        params.push(startDate);
+      }
+      if (endDate) {
+        conditions.push(`DATE(a.created_at) <= ?`);
+        params.push(endDate);
+      }
+    } else {
+      if (period === 'Daily') {
+        conditions.push(`DATE(a.created_at) = CURDATE()`);
+        prevCondition = `DATE(a.created_at) = DATE_SUB(CURDATE(), INTERVAL 1 DAY)`;
+      } else if (period === 'Weekly') {
+        conditions.push(`YEARWEEK(a.created_at, 1) = YEARWEEK(CURDATE(), 1)`);
+        prevCondition = `YEARWEEK(a.created_at, 1) = YEARWEEK(DATE_SUB(CURDATE(), INTERVAL 1 WEEK), 1)`;
+      } else if (period === 'Yearly') {
+        conditions.push(`YEAR(a.created_at) = YEAR(CURDATE())`);
+        prevCondition = `YEAR(a.created_at) = YEAR(CURDATE()) - 1`;
+      } else {
+        // Default Monthly
+        conditions.push(`YEAR(a.created_at) = YEAR(CURDATE()) AND MONTH(a.created_at) = MONTH(CURDATE())`);
+        prevCondition = `YEAR(a.created_at) = YEAR(DATE_SUB(CURDATE(), INTERVAL 1 MONTH)) AND MONTH(a.created_at) = MONTH(DATE_SUB(CURDATE(), INTERVAL 1 MONTH))`;
+      }
+    }
+
+    const whereClause = conditions.length > 0 ? ` AND ${conditions.join(' AND ')}` : '';
+
+    // 1. Fetch approved sustainable transport activities for current filtered period
+    const [transportRows] = await pool.query(`
+      SELECT
+        a.activity_id,
+        a.activity_name,
+        a.statement,
+        CAST(a.quantity AS DECIMAL(10,2)) as distance_km,
+        a.unit,
+        a.baseline_transport_mode,
+        a.user_id,
+        a.created_at,
+        u.department
+      FROM activities a
+      JOIN users u ON a.user_id = u.user_id
+      WHERE a.status = 'Approved'
+        AND a.category_id = 'sustainable-transport'
+        ${whereClause}
+    `, params);
+
+    // 2. Fetch previous period activities for trend comparison (if applicable)
+    let prevCount = 0;
+    if (prevCondition) {
+      const prevConditions = [prevCondition];
+      const pParams = [];
+      if (department && department !== 'All') {
+        prevConditions.push(`u.department = ?`);
+        pParams.push(department);
+      }
+      if (campaignId && campaignId !== 'All') {
+        prevConditions.push(`a.campaign_id = ?`);
+        pParams.push(campaignId);
+      }
+      const [prevRows] = await pool.query(`
+        SELECT COUNT(*) as count
+        FROM activities a
+        JOIN users u ON a.user_id = u.user_id
+        WHERE a.status = 'Approved'
+          AND a.category_id = 'sustainable-transport'
+          AND ${prevConditions.join(' AND ')}
+      `, pParams);
+      prevCount = prevRows[0]?.count || 0;
+    }
+
+    // 3. Eligible registered students (excluding administrators and inactive/suspended)
+    let deptStudentCond = '';
+    const deptStudentParams = [];
+    if (department && department !== 'All') {
+      deptStudentCond = ` AND department = ?`;
+      deptStudentParams.push(department);
+    }
+    const [eligibleStudentsRows] = await pool.query(`
+      SELECT COUNT(DISTINCT user_id) as totalEligible
+      FROM users
+      WHERE role = 'student'
+        AND (account_status IS NULL OR account_status = 'active' OR account_status != 'suspended')
+        ${deptStudentCond}
+    `, deptStudentParams);
+    const totalEligibleStudents = eligibleStudentsRows[0]?.totalEligible || 0;
+
+    // 4. Compute Card statistics
+    const totalApprovedActivities = transportRows.length;
+    let totalDistanceKm = 0;
+    const participatingStudentIds = new Set();
+
+    for (const r of transportRows) {
+      let d = parseFloat(r.distance_km) || 0;
+      if (r.unit && (r.unit.toLowerCase() === 'm' || r.unit.toLowerCase() === 'meters')) {
+        d = d / 1000;
+      }
+      totalDistanceKm += d;
+      if (r.user_id) {
+        participatingStudentIds.add(r.user_id);
+      }
+    }
+
+    totalDistanceKm = Math.round(totalDistanceKm * 10) / 10;
+    const participatingStudentsCount = participatingStudentIds.size;
+    const avgDistancePerStudent = participatingStudentsCount > 0
+      ? Math.round((totalDistanceKm / participatingStudentsCount) * 10) / 10
+      : 0;
+
+    const participationPct = totalEligibleStudents > 0
+      ? Math.round((participatingStudentsCount / totalEligibleStudents) * 1000) / 10
+      : 0;
+
+    const nonParticipatingCount = Math.max(0, totalEligibleStudents - participatingStudentsCount);
+    const nonParticipationPct = totalEligibleStudents > 0
+      ? Math.round((nonParticipatingCount / totalEligibleStudents) * 1000) / 10
+      : 0;
+
+    let activitiesComparison = null;
+    if (prevCondition && prevCount > 0) {
+      const diff = totalApprovedActivities - prevCount;
+      const pct = Math.round((diff / prevCount) * 100);
+      activitiesComparison = {
+        diff,
+        pct: Math.abs(pct),
+        isPositive: pct >= 0,
+        label: `${pct >= 0 ? '+' : '-'}${Math.abs(pct)}% vs previous ${period.toLowerCase()}`
+      };
+    }
+
+    // 5. Walking section statistics
+    const isWalking = (act) => {
+      const name = (act.activity_name || '').toLowerCase();
+      const stmt = (act.statement || '').toLowerCase();
+      return name.includes('walk') || stmt.includes('walk');
+    };
+
+    const isPetrolCar = (act) => {
+      const mode = (act.baseline_transport_mode || '').toLowerCase();
+      return mode.includes('petrol car') || mode.includes('petrol_car');
+    };
+
+    let walkingPetrolCarDistanceKm = 0;
+    let walkingPetrolCarActivities = 0;
+    const walkingPetrolCarStudentIds = new Set();
+
+    let totalWalkingDistanceKm = 0;
+    let totalWalkingActivities = 0;
+    const totalWalkingStudentIds = new Set();
+
+    for (const r of transportRows) {
+      if (isWalking(r)) {
+        let d = parseFloat(r.distance_km) || 0;
+        if (r.unit && (r.unit.toLowerCase() === 'm' || r.unit.toLowerCase() === 'meters')) {
+          d = d / 1000;
+        }
+        totalWalkingDistanceKm += d;
+        totalWalkingActivities += 1;
+        totalWalkingStudentIds.add(r.user_id);
+
+        if (isPetrolCar(r)) {
+          walkingPetrolCarDistanceKm += d;
+          walkingPetrolCarActivities += 1;
+          walkingPetrolCarStudentIds.add(r.user_id);
+        }
+      }
+    }
+
+    walkingPetrolCarDistanceKm = Math.round(walkingPetrolCarDistanceKm * 10) / 10;
+    const walkingPetrolCarStudentsCount = walkingPetrolCarStudentIds.size;
+    const walkingPetrolCarAvgDistance = walkingPetrolCarStudentsCount > 0
+      ? Math.round((walkingPetrolCarDistanceKm / walkingPetrolCarStudentsCount) * 10) / 10
+      : 0;
+
+    totalWalkingDistanceKm = Math.round(totalWalkingDistanceKm * 10) / 10;
+    const totalWalkingStudentsCount = totalWalkingStudentIds.size;
+    const totalWalkingAvgDistance = totalWalkingStudentsCount > 0
+      ? Math.round((totalWalkingDistanceKm / totalWalkingStudentsCount) * 10) / 10
+      : 0;
+
+    // 6. Walking Distance Over Time (Weekly and Monthly Bar Chart series)
+    const chartConditions = [
+      "a.status = 'Approved'",
+      "a.category_id = 'sustainable-transport'",
+      "(LOWER(a.activity_name) LIKE '%walk%' OR LOWER(a.statement) LIKE '%walk%')"
+    ];
+    const chartParams = [];
+    if (department && department !== 'All') {
+      chartConditions.push(`u.department = ?`);
+      chartParams.push(department);
+    }
+    if (campaignId && campaignId !== 'All') {
+      chartConditions.push(`a.campaign_id = ?`);
+      chartParams.push(campaignId);
+    }
+
+    const [allWalkingRows] = await pool.query(`
+      SELECT
+        a.activity_id,
+        CAST(a.quantity AS DECIMAL(10,2)) as distance_km,
+        a.unit,
+        a.user_id,
+        a.created_at
+      FROM activities a
+      JOIN users u ON a.user_id = u.user_id
+      WHERE ${chartConditions.join(' AND ')}
+    `, chartParams);
+
+    // Compute weekly view (Monday to Sunday)
+    const now = new Date();
+    const currentDayOfWeek = (now.getDay() + 6) % 7; // Monday = 0, Sunday = 6
+    const monday = new Date(now);
+    monday.setDate(now.getDate() - currentDayOfWeek);
+    monday.setHours(0, 0, 0, 0);
+
+    const weeklyDays = [];
+    const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday);
+      d.setDate(monday.getDate() + i);
+      const dateStr = d.toISOString().split('T')[0];
+      const dayFormatted = `${d.getDate()} ${d.toLocaleString('en-US', { month: 'short' })}`;
+      weeklyDays.push({
+        label: dayNames[i],
+        date: dayFormatted,
+        dateStr,
+        value: 0,
+        activityCount: 0,
+        studentIds: new Set(),
+      });
+    }
+
+    // Compute monthly view (Jan to Dec for current year)
+    const currentYear = now.getFullYear();
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const monthlyBuckets = monthNames.map((label, idx) => ({
+      label,
+      monthIndex: idx,
+      value: 0,
+      activityCount: 0,
+      studentIds: new Set(),
+    }));
+
+    for (const r of allWalkingRows) {
+      let d = parseFloat(r.distance_km) || 0;
+      if (r.unit && (r.unit.toLowerCase() === 'm' || r.unit.toLowerCase() === 'meters')) {
+        d = d / 1000;
+      }
+      const actDate = new Date(r.created_at);
+      const actDateStr = actDate.toISOString().split('T')[0];
+
+      // Match weekly day
+      const daySlot = weeklyDays.find(slot => slot.dateStr === actDateStr);
+      if (daySlot) {
+        daySlot.value += d;
+        daySlot.activityCount += 1;
+        daySlot.studentIds.add(r.user_id);
+      }
+
+      // Match monthly slot (current year)
+      if (actDate.getFullYear() === currentYear) {
+        const mo = actDate.getMonth();
+        if (monthlyBuckets[mo]) {
+          monthlyBuckets[mo].value += d;
+          monthlyBuckets[mo].activityCount += 1;
+          monthlyBuckets[mo].studentIds.add(r.user_id);
+        }
+      }
+    }
+
+    const walkingWeeklyChart = weeklyDays.map(slot => ({
+      label: slot.label,
+      date: slot.date,
+      value: Math.round(slot.value * 10) / 10,
+      activityCount: slot.activityCount,
+      studentCount: slot.studentIds.size,
+    }));
+
+    const walkingMonthlyChart = monthlyBuckets.map(slot => ({
+      label: slot.label,
+      value: Math.round(slot.value * 10) / 10,
+      activityCount: slot.activityCount,
+      studentCount: slot.studentIds.size,
+    }));
+
+    // 7. Doughnut chart data
+    const participationDoughnut = [
+      {
+        label: 'Participated',
+        value: participatingStudentsCount,
+        percent: participationPct,
+        color: '#16A34A',
+      },
+      {
+        label: 'Not Participated',
+        value: nonParticipatingCount,
+        percent: nonParticipationPct,
+        color: '#64748B',
+      },
+    ];
+
+    return res.status(200).json({
+      success: true,
+      kpis: {
+        totalApprovedActivities,
+        totalDistanceKm,
+        avgDistancePerStudent,
+        participatingStudentsCount,
+        participationPct,
+        totalEligibleStudents,
+        nonParticipatingCount,
+        nonParticipationPct,
+        activitiesComparison,
+        period,
+      },
+      walkingStats: {
+        petrolCarReplacement: {
+          distanceKm: walkingPetrolCarDistanceKm,
+          approvedActivities: walkingPetrolCarActivities,
+          participatingStudents: walkingPetrolCarStudentsCount,
+          avgDistanceKm: walkingPetrolCarAvgDistance,
+        },
+        overall: {
+          distanceKm: totalWalkingDistanceKm,
+          approvedActivities: totalWalkingActivities,
+          participatingStudents: totalWalkingStudentsCount,
+          avgDistanceKm: totalWalkingAvgDistance,
+        },
+      },
+      walkingWeeklyChart,
+      walkingMonthlyChart,
+      participationDoughnut,
+    });
+  } catch (err) {
+    console.error('[Analytics Error] getTransportAnalytics:', err);
+    return res.status(500).json({ success: false, error: 'Could not load sustainable transport analytics.' });
+  }
+}
+
+// =========================================================================
+// 2b. CARBON IMPACT ANALYTICS (LEGACY COMPATIBILITY)
 // =========================================================================
 export async function getCarbonAnalytics(req, res) {
   try {
