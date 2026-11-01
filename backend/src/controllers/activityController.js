@@ -280,30 +280,114 @@ export async function getActivityById(req, res) {
 
 /**
  * GET /api/activities/admin/all
- * View all activities across campus (Institutional Admin only)
+ * View all activities across campus with filtering and student history summary
  */
 export async function getAdminActivities(req, res) {
   try {
-    const { status } = req.query;
+    const { status, category, department, search, dateRange } = req.query;
     let query = `
-      SELECT a.*, u.full_name as student_name, u.email as student_email, u.college, u.department
+      SELECT
+        a.*,
+        u.full_name as student_name,
+        u.email as student_email,
+        u.college,
+        u.department,
+        COALESCE(sub.total_subs, 0) as student_total_submissions,
+        COALESCE(sub.approved_subs, 0) as student_approved_submissions,
+        COALESCE(sub.pending_subs, 0) as student_pending_submissions,
+        COALESCE(sub.rejected_subs, 0) as student_rejected_submissions
       FROM activities a
       JOIN users u ON a.user_id = u.user_id
+      LEFT JOIN (
+        SELECT
+          user_id,
+          COUNT(*) as total_subs,
+          SUM(CASE WHEN status = 'Approved' THEN 1 ELSE 0 END) as approved_subs,
+          SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) as pending_subs,
+          SUM(CASE WHEN status = 'Rejected' THEN 1 ELSE 0 END) as rejected_subs
+        FROM activities
+        GROUP BY user_id
+      ) sub ON a.user_id = sub.user_id
+      WHERE 1=1
     `;
     const params = [];
 
-    if (status && status !== 'All') {
-      query += ` WHERE a.status = ?`;
+    if (status && status !== 'All' && status !== 'All Status') {
+      query += ` AND a.status = ?`;
       params.push(status);
+    }
+
+    if (category && category !== 'All' && category !== 'All Categories') {
+      query += ` AND (a.category_id = ? OR a.category_name = ?)`;
+      params.push(category, category);
+    }
+
+    if (department && department !== 'All' && department !== 'All Departments') {
+      query += ` AND u.department = ?`;
+      params.push(department);
+    }
+
+    if (search && search.trim()) {
+      const q = `%${search.trim()}%`;
+      query += ` AND (
+        a.activity_id LIKE ? OR
+        a.activity_name LIKE ? OR
+        a.statement LIKE ? OR
+        u.full_name LIKE ? OR
+        u.email LIKE ? OR
+        u.department LIKE ?
+      )`;
+      params.push(q, q, q, q, q, q);
+    }
+
+    if (dateRange === 'Today') {
+      query += ` AND DATE(a.created_at) = CURDATE()`;
+    } else if (dateRange === 'Last 7 days' || dateRange === '7days') {
+      query += ` AND a.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)`;
+    } else if (dateRange === 'Last 30 days' || dateRange === '30days') {
+      query += ` AND a.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)`;
     }
 
     query += ` ORDER BY a.created_at DESC`;
 
     const [rows] = await pool.query(query, params);
 
+    // Dynamic heuristic for fraud/duplicate detection
+    const enrichedRows = rows.map((act) => {
+      let riskLevel = act.risk_level || 'Low Risk';
+      let riskFlags = [];
+
+      // Check unusually high quantity
+      const qtyNum = parseFloat(act.quantity);
+      if (!isNaN(qtyNum)) {
+        if (act.unit === 'trees' && qtyNum > 50) {
+          riskFlags.push('High tree quantity submission');
+          riskLevel = 'High Risk';
+        } else if (act.unit === 'kg' && qtyNum > 100) {
+          riskFlags.push('High recycling weight reported');
+          riskLevel = 'Medium Risk';
+        } else if (act.unit === 'kWh' && qtyNum > 500) {
+          riskFlags.push('Unusually high energy conservation claim');
+          riskLevel = 'Medium Risk';
+        }
+      }
+
+      // Check if statement is very short or repetitive
+      if (act.statement && act.statement.trim().length < 10) {
+        riskFlags.push('Minimal activity description');
+        if (riskLevel === 'Low Risk') riskLevel = 'Medium Risk';
+      }
+
+      return {
+        ...act,
+        risk_level: riskLevel,
+        risk_flags: riskFlags,
+      };
+    });
+
     return res.status(200).json({
       success: true,
-      activities: rows,
+      activities: enrichedRows,
     });
   } catch (err) {
     console.error('[Activity Controller Error] getAdminActivities:', err);
@@ -315,21 +399,99 @@ export async function getAdminActivities(req, res) {
 }
 
 /**
+ * GET /api/activities/admin/stats
+ * Statistics for Activity Verification top 7 cards
+ */
+export async function getActivityStats(req, res) {
+  try {
+    const [counts] = await pool.query(`
+      SELECT
+        COUNT(*) as totalSubmissions,
+        SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) as pending,
+        SUM(CASE WHEN status = 'Under Review' THEN 1 ELSE 0 END) as underReview,
+        SUM(CASE WHEN status = 'Approved' THEN 1 ELSE 0 END) as approved,
+        SUM(CASE WHEN status = 'Rejected' THEN 1 ELSE 0 END) as rejected,
+        SUM(CASE WHEN status = 'Flagged' THEN 1 ELSE 0 END) as flagged,
+        SUM(CASE WHEN status = 'Correction Requested' THEN 1 ELSE 0 END) as correctionRequested
+      FROM activities
+    `);
+
+    // Calculate average verification time in hours/minutes for reviewed activities
+    const [timeRows] = await pool.query(`
+      SELECT AVG(TIMESTAMPDIFF(MINUTE, created_at, reviewed_at)) as avgMinutes
+      FROM activities
+      WHERE reviewed_at IS NOT NULL AND status IN ('Approved', 'Rejected', 'Flagged')
+    `);
+
+    let avgVerificationTime = '—';
+    if (timeRows[0]?.avgMinutes && timeRows[0].avgMinutes > 0) {
+      const mins = Math.round(timeRows[0].avgMinutes);
+      if (mins < 60) {
+        avgVerificationTime = `${mins}m`;
+      } else {
+        avgVerificationTime = `${(mins / 60).toFixed(1)} hrs`;
+      }
+    }
+
+    const row = counts[0] || {};
+    return res.status(200).json({
+      success: true,
+      stats: {
+        totalSubmissions: Number(row.totalSubmissions) || 0,
+        pending: Number(row.pending) || 0,
+        underReview: Number(row.underReview) || 0,
+        approved: Number(row.approved) || 0,
+        rejected: Number(row.rejected) || 0,
+        flagged: Number(row.flagged) || 0,
+        correctionRequested: Number(row.correctionRequested) || 0,
+        avgVerificationTime,
+      },
+    });
+  } catch (err) {
+    console.error('[Activity Controller Error] getActivityStats:', err);
+    return res.status(500).json({
+      success: false,
+      error: 'Could not calculate activity verification statistics.',
+    });
+  }
+}
+
+/**
  * PATCH /api/activities/:id/status
- * Update activity status (Approve / Reject / Under Review)
+ * Update activity status (Approve / Reject / Under Review / Flagged / Correction Requested)
  */
 export async function updateActivityStatus(req, res) {
   const connection = await pool.getConnection();
   try {
     const activityId = req.params.id;
     const adminId = req.session.user.userId;
-    const { status, adminNote, rejectionReason } = req.body;
+    const {
+      status,
+      adminNote,
+      rejectionReason,
+      correctionInstructions,
+      riskLevel,
+    } = req.body;
 
-    const validStatuses = ['Pending', 'Under Review', 'Approved', 'Rejected'];
+    const validStatuses = ['Pending', 'Under Review', 'Approved', 'Rejected', 'Flagged', 'Correction Requested'];
     if (!validStatuses.includes(status)) {
       return res.status(400).json({
         success: false,
         error: `Invalid status '${status}'. Must be one of: ${validStatuses.join(', ')}.`,
+      });
+    }
+
+    if (status === 'Rejected' && !rejectionReason?.trim()) {
+      return res.status(400).json({
+        success: false,
+        error: 'A rejection reason is required when rejecting a submission.',
+      });
+    }
+
+    if (status === 'Correction Requested' && !correctionInstructions?.trim() && !adminNote?.trim()) {
+      return res.status(400).json({
+        success: false,
+        error: 'Correction instructions are required when requesting student edits.',
       });
     }
 
@@ -350,9 +512,16 @@ export async function updateActivityStatus(req, res) {
     // Determine points to award if Approved
     let pointsToAward = 0;
     if (status === 'Approved') {
-      const catConfig = VALID_CATEGORIES[currentActivity.category_id];
-      const basePoints = catConfig?.activities?.[currentActivity.activity_name] || 40;
-      pointsToAward = basePoints;
+      // Prevent duplicate points award if already approved
+      if (currentActivity.status === 'Approved' && currentActivity.points_awarded > 0) {
+        pointsToAward = currentActivity.points_awarded;
+      } else {
+        const catConfig = VALID_CATEGORIES[currentActivity.category_id];
+        const basePoints = catConfig?.activities?.[currentActivity.activity_name] || 40;
+        pointsToAward = basePoints;
+      }
+    } else {
+      pointsToAward = 0;
     }
 
     await connection.beginTransaction();
@@ -363,6 +532,8 @@ export async function updateActivityStatus(req, res) {
         points_awarded = ?,
         admin_note = ?,
         rejection_reason = ?,
+        correction_instructions = ?,
+        risk_level = COALESCE(?, risk_level),
         reviewed_by = ?,
         reviewed_at = CURRENT_TIMESTAMP
        WHERE activity_id = ?`,
@@ -371,25 +542,38 @@ export async function updateActivityStatus(req, res) {
         pointsToAward,
         adminNote || null,
         rejectionReason || null,
+        correctionInstructions || null,
+        riskLevel || null,
         adminId,
         activityId,
       ]
     );
 
     // Record in history
+    const historyNote =
+      adminNote ||
+      rejectionReason ||
+      correctionInstructions ||
+      `Status changed to ${status} by administrator.`;
+
     await connection.query(
       `INSERT INTO activity_status_history (activity_id, status, note, changed_by)
        VALUES (?, ?, ?, ?)`,
       [
         activityId,
         status,
-        adminNote || rejectionReason || `Status updated to ${status} by administrator.`,
+        historyNote,
         adminId,
       ]
     );
 
     // Record in admin audit logs
-    const actionType = status === 'Approved' ? 'APPROVE_ACTIVITY' : (status === 'Rejected' ? 'REJECT_ACTIVITY' : 'UPDATE_ACTIVITY_STATUS');
+    let actionType = 'UPDATE_ACTIVITY_STATUS';
+    if (status === 'Approved') actionType = 'APPROVE_ACTIVITY';
+    else if (status === 'Rejected') actionType = 'REJECT_ACTIVITY';
+    else if (status === 'Flagged') actionType = 'FLAG_ACTIVITY';
+    else if (status === 'Correction Requested') actionType = 'REQUEST_ACTIVITY_CORRECTION';
+
     await connection.query(
       `INSERT INTO admin_audit_logs (admin_id, action_type, target_type, target_id, description)
        VALUES (?, ?, 'activity', ?, ?)`,
@@ -397,7 +581,7 @@ export async function updateActivityStatus(req, res) {
         adminId,
         actionType,
         `A#${activityId}`,
-        `${status === 'Approved' ? 'Approved' : (status === 'Rejected' ? 'Rejected' : 'Reviewed')} activity – ${currentActivity.activity_name} (A#${activityId})`,
+        `${actionType.replace(/_/g, ' ')} – ${currentActivity.activity_name} (A#${activityId})`,
       ]
     );
 
@@ -412,6 +596,7 @@ export async function updateActivityStatus(req, res) {
       success: true,
       message: `Activity status updated to ${status}.`,
       activity: updatedRows[0],
+      pointsAwarded: pointsToAward,
     });
   } catch (err) {
     await connection.rollback();
@@ -422,5 +607,162 @@ export async function updateActivityStatus(req, res) {
     });
   } finally {
     connection.release();
+  }
+}
+
+/**
+ * POST /api/activities/admin/bulk
+ * Perform bulk status updates on multiple selected activities
+ */
+export async function bulkActivityAction(req, res) {
+  const connection = await pool.getConnection();
+  try {
+    const adminId = req.session.user.userId;
+    const { action, activityIds, note } = req.body;
+
+    if (!Array.isArray(activityIds) || activityIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: 'No activities selected for bulk action.',
+      });
+    }
+
+    let targetStatus = 'Under Review';
+    if (action === 'approve') targetStatus = 'Approved';
+    else if (action === 'flag') targetStatus = 'Flagged';
+    else if (action === 'review') targetStatus = 'Under Review';
+    else if (action === 'reject') {
+      if (!note?.trim()) {
+        return res.status(400).json({
+          success: false,
+          error: 'A shared rejection reason is required for bulk rejection.',
+        });
+      }
+      targetStatus = 'Rejected';
+    }
+
+    await connection.beginTransaction();
+
+    for (const id of activityIds) {
+      const [rows] = await connection.query(`SELECT * FROM activities WHERE activity_id = ?`, [id]);
+      if (rows.length === 0) continue;
+      const act = rows[0];
+
+      let pts = 0;
+      if (targetStatus === 'Approved') {
+        const catConfig = VALID_CATEGORIES[act.category_id];
+        pts = catConfig?.activities?.[act.activity_name] || 40;
+      }
+
+      await connection.query(
+        `UPDATE activities SET
+          status = ?,
+          points_awarded = ?,
+          admin_note = ?,
+          rejection_reason = ?,
+          reviewed_by = ?,
+          reviewed_at = CURRENT_TIMESTAMP
+         WHERE activity_id = ?`,
+        [
+          targetStatus,
+          pts,
+          note || `Bulk action: ${targetStatus}`,
+          targetStatus === 'Rejected' ? note : null,
+          adminId,
+          id,
+        ]
+      );
+
+      await connection.query(
+        `INSERT INTO activity_status_history (activity_id, status, note, changed_by)
+         VALUES (?, ?, ?, ?)`,
+        [id, targetStatus, `Bulk ${targetStatus}: ${note || 'Updated by administrator'}`, adminId]
+      );
+    }
+
+    // Insert admin audit log for the bulk operation
+    await connection.query(
+      `INSERT INTO admin_audit_logs (admin_id, action_type, target_type, target_id, description)
+       VALUES (?, 'BULK_ACTIVITY_UPDATE', 'activity_batch', ?, ?)`,
+      [
+        adminId,
+        `BATCH-${Date.now()}`,
+        `Bulk updated ${activityIds.length} activities to ${targetStatus}`,
+      ]
+    );
+
+    await connection.commit();
+
+    return res.status(200).json({
+      success: true,
+      message: `Successfully updated ${activityIds.length} submissions to ${targetStatus}.`,
+    });
+  } catch (err) {
+    await connection.rollback();
+    console.error('[Activity Controller Error] bulkActivityAction:', err);
+    return res.status(500).json({
+      success: false,
+      error: 'Could not perform bulk activity action.',
+    });
+  } finally {
+    connection.release();
+  }
+}
+
+/**
+ * GET /api/activities/:id/history
+ * Status history audit trail for an activity
+ */
+export async function getActivityHistory(req, res) {
+  try {
+    const activityId = req.params.id;
+    const [rows] = await pool.query(`
+      SELECT
+        h.*,
+        u.full_name as reviewer_name,
+        u.email as reviewer_email
+      FROM activity_status_history h
+      LEFT JOIN users u ON h.changed_by = u.user_id
+      WHERE h.activity_id = ?
+      ORDER BY h.created_at DESC
+    `, [activityId]);
+
+    return res.status(200).json({
+      success: true,
+      history: rows,
+    });
+  } catch (err) {
+    console.error('[Activity Controller Error] getActivityHistory:', err);
+    return res.status(500).json({
+      success: false,
+      error: 'Could not retrieve activity status history.',
+    });
+  }
+}
+
+/**
+ * GET /api/activities/admin/departments
+ * Distinct departments from registered students
+ */
+export async function getDepartmentsList(req, res) {
+  try {
+    const [rows] = await pool.query(`
+      SELECT DISTINCT department
+      FROM users
+      WHERE department IS NOT NULL AND TRIM(department) != ''
+      ORDER BY department ASC
+    `);
+
+    const departments = rows.map((r) => r.department);
+    return res.status(200).json({
+      success: true,
+      departments,
+    });
+  } catch (err) {
+    console.error('[Activity Controller Error] getDepartmentsList:', err);
+    return res.status(500).json({
+      success: false,
+      error: 'Could not retrieve departments list.',
+    });
   }
 }

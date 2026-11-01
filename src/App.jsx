@@ -28,7 +28,7 @@ function parseCurrentRoute() {
   if (pathname === '/admin/login' || hash === 'admin/login' || hash === 'admin-login') {
     return { view: 'admin-login', path: '/admin/login' };
   }
-  if (pathname === '/admin/dashboard' || hash === 'admin/dashboard' || hash === 'admin-dashboard' || hash === 'admin') {
+  if (pathname === '/admin/dashboard' || pathname.startsWith('/admin') || hash === 'admin/dashboard' || hash === 'admin-dashboard' || hash === 'admin') {
     return { view: 'admin-dashboard', path: '/admin/dashboard' };
   }
 
@@ -214,6 +214,10 @@ export default function App() {
         return;
       }
       if (route.view === 'dashboard') {
+        if (userRole === 'admin') {
+          setCurrentView('admin-dashboard');
+          return;
+        }
         setCurrentView('dashboard');
         if (route.tab) {
           setDashboardTab(route.tab);

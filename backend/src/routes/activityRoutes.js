@@ -4,7 +4,11 @@ import {
   getMyActivities,
   getActivityById,
   getAdminActivities,
+  getActivityStats,
   updateActivityStatus,
+  bulkActivityAction,
+  getActivityHistory,
+  getDepartmentsList,
 } from '../controllers/activityController.js';
 import { requireAuth, requireAdmin } from '../middleware/authMiddleware.js';
 import { uploadActivityPhoto, handleUpload } from '../middleware/uploadMiddleware.js';
@@ -26,25 +30,54 @@ router.get(
   getMyActivities
 );
 
-// 3. Administrator route: view all activities across campus
+// 3. Administrator route: activity verification statistics (7 KPI cards)
+router.get(
+  '/admin/stats',
+  requireAdmin,
+  getActivityStats
+);
+
+// 4. Administrator route: distinct departments for filtering
+router.get(
+  '/admin/departments',
+  requireAdmin,
+  getDepartmentsList
+);
+
+// 5. Administrator route: view all activities across campus
 router.get(
   '/admin/all',
   requireAdmin,
   getAdminActivities
 );
 
-// 4. Administrator route: update activity verification status
+// 6. Administrator route: bulk action on submissions
+router.post(
+  '/admin/bulk',
+  requireAdmin,
+  bulkActivityAction
+);
+
+// 7. Administrator route: view status audit history for an activity
+router.get(
+  '/:id/history',
+  requireAdmin,
+  getActivityHistory
+);
+
+// 8. Administrator route: update activity verification status
 router.patch(
   '/:id/status',
   requireAdmin,
   updateActivityStatus
 );
 
-// 5. Get authorized activity by ID
+// 9. Get authorized activity by ID
 router.get(
   '/:id',
   requireAuth,
   getActivityById
 );
+
 
 export default router;

@@ -67,13 +67,23 @@ export async function submitReportApi(reportData, photoFile = null) {
 }
 
 /**
- * Fetch all campus environmental reports for Administrator oversight
+ * Fetch all campus environmental reports for Administrator oversight with rich filters
  */
-export async function fetchAdminReportsApi(statusFilter = 'All') {
+export async function fetchAdminReportsApi(statusFilter = 'All', filters = {}) {
   try {
     const params = new URLSearchParams();
-    if (statusFilter && statusFilter !== 'All') {
-      params.append('status', statusFilter);
+    const st = filters.status || statusFilter;
+    if (st && st !== 'All' && st !== 'All Status') {
+      params.append('status', st);
+    }
+    if (filters.category && filters.category !== 'All' && filters.category !== 'All Categories') {
+      params.append('category', filters.category);
+    }
+    if (filters.search) {
+      params.append('search', filters.search);
+    }
+    if (filters.dateRange && filters.dateRange !== 'All Time') {
+      params.append('dateRange', filters.dateRange);
     }
 
     const url = params.toString() ? `${API_BASE}/admin/all?${params.toString()}` : `${API_BASE}/admin/all`;
@@ -84,19 +94,39 @@ export async function fetchAdminReportsApi(statusFilter = 'All') {
 
     if (res.ok) {
       const data = await res.json();
-      return data.reports || [];
+      return { success: true, reports: data.reports || [] };
     }
-    return [];
+    return { success: false, reports: [] };
   } catch (err) {
     console.error('[Reports Service] fetchAdminReportsApi error:', err);
-    return [];
+    return { success: false, reports: [] };
+  }
+}
+
+/**
+ * Fetch Report Management statistics (6 KPI cards, category breakdown, campus map locations)
+ */
+export async function fetchReportStatsApi() {
+  try {
+    const res = await fetch(`${API_BASE}/admin/stats`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return data.stats || null;
+    }
+    return null;
+  } catch (err) {
+    console.error('[Reports Service] fetchReportStatsApi error:', err);
+    return null;
   }
 }
 
 /**
  * Update environmental report status (Administrator only)
  */
-export async function updateReportStatusApi(reportId, { status, adminNote, resolutionNote, rejectionReason }) {
+export async function updateReportStatusApi(reportId, { status, adminNote, resolutionNote, rejectionReason, priority, assignedTo }) {
   try {
     const res = await fetch(`${API_BASE}/${reportId}/status`, {
       method: 'PATCH',
@@ -109,6 +139,8 @@ export async function updateReportStatusApi(reportId, { status, adminNote, resol
         adminNote,
         resolutionNote,
         rejectionReason,
+        priority,
+        assignedTo,
       }),
     });
 
@@ -120,5 +152,25 @@ export async function updateReportStatusApi(reportId, { status, adminNote, resol
       success: false,
       error: 'Failed to update report status on server.',
     };
+  }
+}
+
+/**
+ * Fetch status audit history for a specific report
+ */
+export async function fetchReportHistoryApi(reportId) {
+  try {
+    const res = await fetch(`${API_BASE}/${reportId}/history`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return data.history || [];
+    }
+    return [];
+  } catch (err) {
+    console.error('[Reports Service] fetchReportHistoryApi error:', err);
+    return [];
   }
 }

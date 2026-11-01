@@ -82,13 +82,26 @@ export async function submitActivityApi(activityData, photoFile = null) {
 }
 
 /**
- * Fetch all campus activities for Institutional Administrator review
+ * Fetch all campus activities for Institutional Administrator review with rich filters
  */
-export async function fetchAdminActivitiesApi(statusFilter = 'All') {
+export async function fetchAdminActivitiesApi(statusFilter = 'All', filters = {}) {
   try {
     const params = new URLSearchParams();
-    if (statusFilter && statusFilter !== 'All') {
-      params.append('status', statusFilter);
+    const st = filters.status || statusFilter;
+    if (st && st !== 'All' && st !== 'All Status') {
+      params.append('status', st);
+    }
+    if (filters.category && filters.category !== 'All' && filters.category !== 'All Categories') {
+      params.append('category', filters.category);
+    }
+    if (filters.department && filters.department !== 'All' && filters.department !== 'All Departments') {
+      params.append('department', filters.department);
+    }
+    if (filters.search) {
+      params.append('search', filters.search);
+    }
+    if (filters.dateRange && filters.dateRange !== 'All Time') {
+      params.append('dateRange', filters.dateRange);
     }
 
     const url = params.toString() ? `${API_BASE}/admin/all?${params.toString()}` : `${API_BASE}/admin/all`;
@@ -99,11 +112,51 @@ export async function fetchAdminActivitiesApi(statusFilter = 'All') {
 
     if (res.ok) {
       const data = await res.json();
-      return data.activities || [];
+      return { success: true, activities: data.activities || [] };
+    }
+    return { success: false, activities: [] };
+  } catch (err) {
+    console.error('[Activities Service] fetchAdminActivitiesApi error:', err);
+    return { success: false, activities: [] };
+  }
+}
+
+/**
+ * Fetch Activity Verification top 7 statistics
+ */
+export async function fetchActivityStatsApi() {
+  try {
+    const res = await fetch(`${API_BASE}/admin/stats`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return data.stats || null;
+    }
+    return null;
+  } catch (err) {
+    console.error('[Activities Service] fetchActivityStatsApi error:', err);
+    return null;
+  }
+}
+
+/**
+ * Fetch list of distinct departments from registered students
+ */
+export async function fetchActivityDepartmentsApi() {
+  try {
+    const res = await fetch(`${API_BASE}/admin/departments`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return data.departments || [];
     }
     return [];
   } catch (err) {
-    console.error('[Activities Service] fetchAdminActivitiesApi error:', err);
+    console.error('[Activities Service] fetchActivityDepartmentsApi error:', err);
     return [];
   }
 }
@@ -111,7 +164,7 @@ export async function fetchAdminActivitiesApi(statusFilter = 'All') {
 /**
  * Update verification status of an activity (Administrator only)
  */
-export async function updateActivityStatusApi(activityId, { status, adminNote, rejectionReason }) {
+export async function updateActivityStatusApi(activityId, { status, adminNote, rejectionReason, correctionInstructions, riskLevel }) {
   try {
     const res = await fetch(`${API_BASE}/${activityId}/status`, {
       method: 'PATCH',
@@ -123,6 +176,8 @@ export async function updateActivityStatusApi(activityId, { status, adminNote, r
         status,
         adminNote,
         rejectionReason,
+        correctionInstructions,
+        riskLevel,
       }),
     });
 
@@ -134,5 +189,54 @@ export async function updateActivityStatusApi(activityId, { status, adminNote, r
       success: false,
       error: 'Failed to update activity status on server.',
     };
+  }
+}
+
+/**
+ * Perform bulk verification action (approve, flag, review, reject)
+ */
+export async function bulkActivityActionApi(action, activityIds, note = '') {
+  try {
+    const res = await fetch(`${API_BASE}/admin/bulk`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      credentials: 'include',
+      body: JSON.stringify({
+        action,
+        activityIds,
+        note,
+      }),
+    });
+
+    const data = await res.json();
+    return data;
+  } catch (err) {
+    console.error('[Activities Service] bulkActivityActionApi error:', err);
+    return {
+      success: false,
+      error: 'Failed to perform bulk action on server.',
+    };
+  }
+}
+
+/**
+ * Fetch status audit history for a specific activity
+ */
+export async function fetchActivityHistoryApi(activityId) {
+  try {
+    const res = await fetch(`${API_BASE}/${activityId}/history`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return data.history || [];
+    }
+    return [];
+  } catch (err) {
+    console.error('[Activities Service] fetchActivityHistoryApi error:', err);
+    return [];
   }
 }

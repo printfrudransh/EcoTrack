@@ -231,22 +231,67 @@ export async function getReportById(req, res) {
 }
 
 /**
+ * Standard 7 Environmental Report Categories
+ */
+export const REPORT_CATEGORIES = [
+  'Garbage dumping / overflowing bins',
+  'Waste mismanagement',
+  'Water leakage',
+  'Water pollution',
+  'Open waste burning',
+  'Damaged trees / green spaces',
+  'Other',
+];
+
+/**
  * GET /api/reports/admin/all
- * View all campus reports (Administrator only)
+ * View all campus reports with search, category, status, and date filtering
  */
 export async function getAdminReports(req, res) {
   try {
-    const { status } = req.query;
+    const { status, category, search, dateRange } = req.query;
     let query = `
-      SELECT r.*, u.full_name as student_name, u.email as student_email, u.college, u.department
+      SELECT
+        r.*,
+        u.full_name as student_name,
+        u.email as student_email,
+        u.college,
+        u.department
       FROM reports r
       JOIN users u ON r.user_id = u.user_id
+      WHERE 1=1
     `;
     const params = [];
 
-    if (status && status !== 'All') {
-      query += ` WHERE r.status = ?`;
+    if (status && status !== 'All' && status !== 'All Status') {
+      query += ` AND r.status = ?`;
       params.push(status);
+    }
+
+    if (category && category !== 'All' && category !== 'All Categories') {
+      query += ` AND r.category = ?`;
+      params.push(category);
+    }
+
+    if (search && search.trim()) {
+      const q = `%${search.trim()}%`;
+      query += ` AND (
+        r.reference_id LIKE ? OR
+        r.title LIKE ? OR
+        r.location LIKE ? OR
+        r.description LIKE ? OR
+        u.full_name LIKE ? OR
+        u.email LIKE ?
+      )`;
+      params.push(q, q, q, q, q, q);
+    }
+
+    if (dateRange === 'Today') {
+      query += ` AND DATE(r.created_at) = CURDATE()`;
+    } else if (dateRange === 'Last 7 days' || dateRange === '7days') {
+      query += ` AND r.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)`;
+    } else if (dateRange === 'Last 30 days' || dateRange === '30days') {
+      query += ` AND r.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)`;
     }
 
     query += ` ORDER BY r.created_at DESC`;
@@ -267,21 +312,138 @@ export async function getAdminReports(req, res) {
 }
 
 /**
+ * GET /api/reports/admin/stats
+ * Real-time statistics, category distribution, and campus location hotspots
+ */
+export async function getReportStats(req, res) {
+  try {
+    const [counts] = await pool.query(`
+      SELECT
+        COUNT(*) as totalReports,
+        SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) as pending,
+        SUM(CASE WHEN status = 'Under Review' THEN 1 ELSE 0 END) as underReview,
+        SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END) as inProgress,
+        SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END) as resolved,
+        SUM(CASE WHEN status = 'Rejected' THEN 1 ELSE 0 END) as rejected
+      FROM reports
+    `);
+
+    const total = Number(counts[0]?.totalReports) || 0;
+
+    // Category breakdown across all 7 standard categories
+    const [catRows] = await pool.query(`
+      SELECT category, COUNT(*) as count
+      FROM reports
+      GROUP BY category
+    `);
+
+    const catMap = {};
+    catRows.forEach((r) => {
+      catMap[r.category] = Number(r.count);
+    });
+
+    const categoryBreakdown = REPORT_CATEGORIES.map((catName) => {
+      const c = catMap[catName] || 0;
+      const pct = total > 0 ? Math.round((c / total) * 100) : 0;
+      return {
+        category: catName,
+        count: c,
+        percentage: pct,
+      };
+    });
+
+    // Campus location hotspots
+    const [locRows] = await pool.query(`
+      SELECT
+        location,
+        COUNT(*) as count,
+        SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) as pending,
+        SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END) as inProgress,
+        SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END) as resolved,
+        SUM(CASE WHEN status = 'Under Review' THEN 1 ELSE 0 END) as underReview,
+        SUM(CASE WHEN status = 'Rejected' THEN 1 ELSE 0 END) as rejected
+      FROM reports
+      GROUP BY location
+      ORDER BY count DESC
+    `);
+
+    // Resolution time calculation
+    const [resTime] = await pool.query(`
+      SELECT AVG(TIMESTAMPDIFF(HOUR, created_at, resolved_at)) as avgHours
+      FROM reports
+      WHERE resolved_at IS NOT NULL AND status = 'Resolved'
+    `);
+
+    let avgResolutionTime = '—';
+    if (resTime[0]?.avgHours && resTime[0].avgHours > 0) {
+      const hrs = Math.round(resTime[0].avgHours);
+      if (hrs < 24) {
+        avgResolutionTime = `${hrs} hrs`;
+      } else {
+        avgResolutionTime = `${(hrs / 24).toFixed(1)} days`;
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      stats: {
+        totalReports: total,
+        pending: Number(counts[0]?.pending) || 0,
+        underReview: Number(counts[0]?.underReview) || 0,
+        inProgress: Number(counts[0]?.inProgress) || 0,
+        resolved: Number(counts[0]?.resolved) || 0,
+        rejected: Number(counts[0]?.rejected) || 0,
+        avgResolutionTime,
+        categoryBreakdown,
+        locations: locRows,
+      },
+    });
+  } catch (err) {
+    console.error('[Report Controller Error] getReportStats:', err);
+    return res.status(500).json({
+      success: false,
+      error: 'Could not calculate report statistics.',
+    });
+  }
+}
+
+/**
  * PATCH /api/reports/:id/status
- * Update report status (Administrator only)
+ * Update report status, priority, resolution note, and admin note
  */
 export async function updateReportStatus(req, res) {
   const connection = await pool.getConnection();
   try {
     const identifier = req.params.id;
     const adminId = req.session.user.userId;
-    const { status, adminNote, resolutionNote, rejectionReason } = req.body;
+    const {
+      status,
+      adminNote,
+      resolutionNote,
+      rejectionReason,
+      priority,
+      assignedTo,
+    } = req.body;
 
     const validStatuses = ['Pending', 'Under Review', 'In Progress', 'Resolved', 'Rejected'];
     if (!validStatuses.includes(status)) {
       return res.status(400).json({
         success: false,
         error: `Invalid status '${status}'. Must be one of: ${validStatuses.join(', ')}.`,
+      });
+    }
+
+    if (status === 'Resolved' && !resolutionNote?.trim()) {
+      return res.status(400).json({
+        success: false,
+        error: 'A resolution note is required when resolving a report.',
+      });
+    }
+
+    if (status === 'Rejected' && !rejectionReason?.trim()) {
+      return res.status(400).json({
+        success: false,
+        error: 'A rejection reason is required when rejecting a report.',
       });
     }
 
@@ -305,6 +467,8 @@ export async function updateReportStatus(req, res) {
     await connection.query(
       `UPDATE reports SET
         status = ?,
+        priority = COALESCE(?, priority),
+        assigned_to = COALESCE(?, assigned_to),
         admin_note = ?,
         resolution_note = ?,
         rejection_reason = ?,
@@ -313,6 +477,8 @@ export async function updateReportStatus(req, res) {
        WHERE report_id = ?`,
       [
         status,
+        priority || null,
+        assignedTo || null,
         adminNote || null,
         resolutionNote || null,
         rejectionReason || null,
@@ -322,7 +488,12 @@ export async function updateReportStatus(req, res) {
     );
 
     // Record in history
-    const historyNote = resolutionNote || adminNote || rejectionReason || `Status changed to ${status}.`;
+    const historyNote =
+      resolutionNote ||
+      rejectionReason ||
+      adminNote ||
+      `Status changed to ${status}.`;
+
     await connection.query(
       `INSERT INTO report_status_history (report_id, status, note, changed_by)
        VALUES (?, ?, ?, ?)`,
@@ -335,7 +506,13 @@ export async function updateReportStatus(req, res) {
     );
 
     // Record in admin audit logs
-    const actionType = status === 'Resolved' ? 'RESOLVE_REPORT' : (status === 'Rejected' ? 'REJECT_REPORT' : 'UPDATE_REPORT_STATUS');
+    const actionType =
+      status === 'Resolved'
+        ? 'RESOLVE_REPORT'
+        : status === 'Rejected'
+        ? 'REJECT_REPORT'
+        : 'UPDATE_REPORT_STATUS';
+
     await connection.query(
       `INSERT INTO admin_audit_logs (admin_id, action_type, target_type, target_id, description)
        VALUES (?, ?, 'report', ?, ?)`,
@@ -368,5 +545,37 @@ export async function updateReportStatus(req, res) {
     });
   } finally {
     connection.release();
+  }
+}
+
+/**
+ * GET /api/reports/:id/history
+ * Status history audit trail for a report
+ */
+export async function getReportHistory(req, res) {
+  try {
+    const identifier = req.params.id;
+    const [rows] = await pool.query(`
+      SELECT
+        h.*,
+        u.full_name as reviewer_name,
+        u.email as reviewer_email
+      FROM report_status_history h
+      JOIN reports r ON h.report_id = r.report_id
+      LEFT JOIN users u ON h.changed_by = u.user_id
+      WHERE r.report_id = ? OR r.reference_id = ?
+      ORDER BY h.created_at DESC
+    `, [identifier, identifier]);
+
+    return res.status(200).json({
+      success: true,
+      history: rows,
+    });
+  } catch (err) {
+    console.error('[Report Controller Error] getReportHistory:', err);
+    return res.status(500).json({
+      success: false,
+      error: 'Could not retrieve report status history.',
+    });
   }
 }

@@ -4,7 +4,9 @@ import {
   getMyReports,
   getReportById,
   getAdminReports,
+  getReportStats,
   updateReportStatus,
+  getReportHistory,
 } from '../controllers/reportController.js';
 import { requireAuth, requireAdmin } from '../middleware/authMiddleware.js';
 import { uploadReportPhoto, handleUpload } from '../middleware/uploadMiddleware.js';
@@ -26,21 +28,35 @@ router.get(
   getMyReports
 );
 
-// 3. Administrator route: view all reports across campus
+// 3. Administrator route: report statistics (6 KPI cards + category distribution)
+router.get(
+  '/admin/stats',
+  requireAdmin,
+  getReportStats
+);
+
+// 4. Administrator route: view all reports across campus
 router.get(
   '/admin/all',
   requireAdmin,
   getAdminReports
 );
 
-// 4. Administrator route: update report status
+// 5. Administrator route: view status audit history for a report
+router.get(
+  '/:id/history',
+  requireAdmin,
+  getReportHistory
+);
+
+// 6. Administrator route: update report status
 router.patch(
   '/:id/status',
   requireAdmin,
   updateReportStatus
 );
 
-// 5. Get authorized report by ID or reference ID
+// 7. Get authorized report by ID or reference ID
 router.get(
   '/:id',
   requireAuth,

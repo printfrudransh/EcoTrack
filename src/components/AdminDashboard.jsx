@@ -34,6 +34,8 @@ import { fetchAdminReportsApi, updateReportStatusApi } from '../services/reports
 
 // Subcomponents
 import AdminOverviewView from './admin/AdminOverviewView';
+import ActivityVerificationView from './admin/ActivityVerificationView';
+import ReportsManagementView from './admin/ReportsManagementView';
 import WasteRecyclingAnalytics from './admin/analytics/WasteRecyclingAnalytics';
 import CarbonImpactAnalytics from './admin/analytics/CarbonImpactAnalytics';
 import WaterEnergyAnalytics from './admin/analytics/WaterEnergyAnalytics';
@@ -58,7 +60,26 @@ export default function AdminDashboard({
   // 'overview' | 'activities' | 'users' | 'reports' | 'campaigns' | 'points' | 'audit-logs' |
   // 'analytics-waste' | 'analytics-carbon' | 'analytics-water-energy' | 'analytics-categories' |
   // 'analytics-participation' | 'analytics-campaigns' | 'analytics-reports'
-  const [activeTab, setActiveTab] = useState('overview');
+  const validAdminTabs = [
+    'overview', 'activities', 'users', 'reports', 'campaigns', 'points', 'audit-logs',
+    'analytics-waste', 'analytics-carbon', 'analytics-water-energy', 'analytics-categories',
+    'analytics-participation', 'analytics-campaigns', 'analytics-reports'
+  ];
+  const [activeTab, setActiveTab] = useState(() => {
+    const rawHash = window.location.hash.replace('#', '');
+    return validAdminTabs.includes(rawHash) ? rawHash : 'overview';
+  });
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const rawHash = window.location.hash.replace('#', '');
+      if (validAdminTabs.includes(rawHash)) {
+        setActiveTab(rawHash);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   // Overview Analytics dropdown expanded state
   const isAnalyticsActive = activeTab.startsWith('analytics-');
@@ -171,117 +192,7 @@ export default function AdminDashboard({
     );
   }
 
-  // Activity Review Handlers
-  const handleOpenActivityReview = (act) => {
-    setSelectedActivity(act);
-    setActReviewStatus(act.status === 'Pending' ? 'Approved' : act.status);
-    setActAdminNote(act.admin_note || '');
-    setActRejectionReason(act.rejection_reason || '');
-    setActReviewError('');
-  };
-
-  const handleSaveActivityReview = async () => {
-    if (!selectedActivity) return;
-    setActReviewLoading(true);
-    setActReviewError('');
-
-    if (actReviewStatus === 'Rejected' && !actRejectionReason.trim()) {
-      setActReviewError('A rejection reason is required when rejecting an activity.');
-      setActReviewLoading(false);
-      return;
-    }
-
-    try {
-      const res = await updateActivityStatusApi(selectedActivity.activity_id || selectedActivity.id, {
-        status: actReviewStatus,
-        adminNote: actAdminNote.trim(),
-        rejectionReason: actRejectionReason.trim(),
-      });
-
-      if (res.success) {
-        setSelectedActivity(null);
-        await loadAdminData();
-        window.dispatchEvent(new CustomEvent('ecotrack:data-updated'));
-      } else {
-        setActReviewError(res.error || 'Failed to update activity review.');
-      }
-    } catch {
-      setActReviewError('Network error updating activity.');
-    } finally {
-      setActReviewLoading(false);
-    }
-  };
-
-  // Report Review Handlers
-  const handleOpenReportReview = (rep) => {
-    setSelectedReport(rep);
-    setRepReviewStatus(rep.status);
-    setRepResolutionNote(rep.resolution_note || '');
-    setRepRejectionReason(rep.rejection_reason || '');
-    setRepReviewError('');
-  };
-
-  const handleSaveReportReview = async () => {
-    if (!selectedReport) return;
-    setRepReviewLoading(true);
-    setRepReviewError('');
-
-    if (repReviewStatus === 'Resolved' && !repResolutionNote.trim()) {
-      setRepReviewError('A resolution note is required when marking a report as Resolved.');
-      setRepReviewLoading(false);
-      return;
-    }
-
-    if (repReviewStatus === 'Rejected' && !repRejectionReason.trim()) {
-      setRepReviewError('A rejection reason is required when rejecting a report.');
-      setRepReviewLoading(false);
-      return;
-    }
-
-    try {
-      const res = await updateReportStatusApi(selectedReport.report_id || selectedReport.id, {
-        status: repReviewStatus,
-        resolutionNote: repResolutionNote.trim(),
-        rejectionReason: repRejectionReason.trim(),
-        adminNote: repResolutionNote.trim() || repRejectionReason.trim(),
-      });
-
-      if (res.success) {
-        setSelectedReport(null);
-        await loadAdminData();
-        window.dispatchEvent(new CustomEvent('ecotrack:data-updated'));
-      } else {
-        setRepReviewError(res.error || 'Failed to update report status.');
-      }
-    } catch {
-      setRepReviewError('Network error updating report.');
-    } finally {
-      setRepReviewLoading(false);
-    }
-  };
-
-  // Filtered lists
-  const filteredActivities = activitiesList.filter((act) => {
-    const matchStatus = activityStatusFilter === 'All' || act.status === activityStatusFilter;
-    const q = searchTerm.toLowerCase();
-    const matchSearch =
-      (act.activity_name || '').toLowerCase().includes(q) ||
-      (act.category_name || '').toLowerCase().includes(q) ||
-      (act.student_name || act.full_name || '').toLowerCase().includes(q);
-    return matchStatus && matchSearch;
-  });
-
-  const filteredReports = reportsList.filter((rep) => {
-    const matchStatus = reportStatusFilter === 'All' || rep.status === reportStatusFilter;
-    const q = searchTerm.toLowerCase();
-    const matchSearch =
-      (rep.title || '').toLowerCase().includes(q) ||
-      (rep.reference_id || '').toLowerCase().includes(q) ||
-      (rep.category || '').toLowerCase().includes(q) ||
-      (rep.student_name || rep.full_name || '').toLowerCase().includes(q);
-    return matchStatus && matchSearch;
-  });
-
+  // Filtered users for User Management tab
   const filteredUsers = usersList.filter((u) => {
     const q = searchTerm.toLowerCase();
     return (
@@ -294,6 +205,7 @@ export default function AdminDashboard({
 
   const handleNavClick = (tab) => {
     setActiveTab(tab);
+    window.location.hash = tab;
     setMobileSidebarOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -741,139 +653,7 @@ export default function AdminDashboard({
 
           {/* 2. ACTIVITY VERIFICATION */}
           {activeTab === 'activities' && (
-            <div className={`rounded-3xl border overflow-hidden ${
-              isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#E2E8F0]'
-            }`}>
-              <div className="p-6 border-b border-gray-200 dark:border-[#1E4336] flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-xl font-bold font-['Outfit']">Student Activity Submissions</h2>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                    Review student evidence, approve verifications, and award eco points
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="flex items-center gap-1.5 text-xs">
-                    {['All', 'Pending', 'Under Review', 'Approved', 'Rejected'].map((st) => (
-                      <button
-                        key={st}
-                        onClick={() => setActivityStatusFilter(st)}
-                        className={`px-2.5 py-1 rounded-xl font-medium transition-colors cursor-pointer ${
-                          activityStatusFilter === st
-                            ? 'bg-teal-600 text-white'
-                            : isDarkMode
-                              ? 'bg-[#071B15] text-gray-400 hover:text-white'
-                              : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                        }`}
-                      >
-                        {st}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="relative w-full sm:w-56">
-                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                    <input
-                      type="text"
-                      placeholder="Search activity or student..."
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                      className={`w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border focus:outline-none ${
-                        isDarkMode
-                          ? 'bg-[#071B15] border-[#1E4336] text-white'
-                          : 'bg-[#F8FAF7] border-gray-200 text-gray-900'
-                      }`}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className={`border-b ${
-                    isDarkMode ? 'bg-[#071B15] border-[#1E4336] text-gray-400' : 'bg-gray-50 border-gray-200 text-gray-600'
-                  }`}>
-                    <tr>
-                      <th className="py-3 px-5 font-semibold">ID</th>
-                      <th className="py-3 px-5 font-semibold">Student</th>
-                      <th className="py-3 px-5 font-semibold">Category & Activity</th>
-                      <th className="py-3 px-5 font-semibold">Quantity</th>
-                      <th className="py-3 px-5 font-semibold">Date</th>
-                      <th className="py-3 px-5 font-semibold">Evidence</th>
-                      <th className="py-3 px-5 font-semibold">Status</th>
-                      <th className="py-3 px-5 font-semibold">Points</th>
-                      <th className="py-3 px-5 font-semibold text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200 dark:divide-[#1E4336]">
-                    {loading ? (
-                      <tr>
-                        <td colSpan={9} className="py-8 text-center text-gray-400">Loading activities from MySQL...</td>
-                      </tr>
-                    ) : filteredActivities.length === 0 ? (
-                      <tr>
-                        <td colSpan={9} className="py-8 text-center text-gray-400">No activity submissions matching this filter.</td>
-                      </tr>
-                    ) : (
-                      filteredActivities.map((act) => (
-                        <tr key={act.activity_id || act.id} className="hover:bg-teal-500/5 transition-colors">
-                          <td className="py-3.5 px-5 font-mono text-gray-400">#{act.activity_id || act.id}</td>
-                          <td className="py-3.5 px-5">
-                            <span className="font-semibold block">{act.student_name || act.full_name || `User #${act.user_id}`}</span>
-                            <span className="text-[11px] text-gray-400 block">{act.college || act.email || ''}</span>
-                          </td>
-                          <td className="py-3.5 px-5">
-                            <span className="font-semibold block text-emerald-600 dark:text-emerald-400">{act.activity_name}</span>
-                            <span className="text-[10px] text-gray-400 block">{act.category_name}</span>
-                          </td>
-                          <td className="py-3.5 px-5 font-medium">{act.quantity ? `${act.quantity} ${act.unit || ''}` : '—'}</td>
-                          <td className="py-3.5 px-5 text-gray-400 whitespace-nowrap">
-                            {act.activity_date ? String(act.activity_date).slice(0, 10) : '—'}
-                          </td>
-                          <td className="py-3.5 px-5">
-                            {act.photo_url ? (
-                              <button
-                                onClick={() => setSelectedPhotoPreview(act.photo_url)}
-                                className="px-2 py-1 rounded-lg bg-teal-500/15 text-teal-600 dark:text-teal-400 hover:bg-teal-500/25 border border-teal-500/30 flex items-center gap-1 cursor-pointer transition-colors"
-                              >
-                                <ImageIcon className="w-3.5 h-3.5" />
-                                <span>Photo</span>
-                              </button>
-                            ) : (
-                              <span className="text-gray-400 text-[11px]">No photo</span>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-5">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                              act.status === 'Approved'
-                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                                : act.status === 'Pending'
-                                  ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                                  : act.status === 'Under Review'
-                                    ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30'
-                                    : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30'
-                            }`}>
-                              {act.status}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-5 font-bold text-emerald-600">
-                            {act.points_awarded > 0 ? `+${act.points_awarded}` : '0'}
-                          </td>
-                          <td className="py-3.5 px-5 text-right">
-                            <button
-                              onClick={() => handleOpenActivityReview(act)}
-                              className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs cursor-pointer transition-colors shadow-xs"
-                            >
-                              Review
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <ActivityVerificationView isDarkMode={isDarkMode} />
           )}
 
           {/* 3. USER MANAGEMENT */}
@@ -962,137 +742,7 @@ export default function AdminDashboard({
 
           {/* 4. REPORTS MANAGEMENT */}
           {activeTab === 'reports' && (
-            <div className={`rounded-3xl border overflow-hidden ${
-              isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#E2E8F0]'
-            }`}>
-              <div className="p-6 border-b border-gray-200 dark:border-[#1E4336] flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-xl font-bold font-['Outfit']">Campus Environmental Issue Reports</h2>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                    Track campus hazard reports, review evidence, and record institutional resolutions
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="flex items-center gap-1.5 text-xs">
-                    {['All', 'Pending', 'Under Review', 'In Progress', 'Resolved', 'Rejected'].map((st) => (
-                      <button
-                        key={st}
-                        onClick={() => setReportStatusFilter(st)}
-                        className={`px-2.5 py-1 rounded-xl font-medium transition-colors cursor-pointer ${
-                          reportStatusFilter === st
-                            ? 'bg-teal-600 text-white'
-                            : isDarkMode
-                              ? 'bg-[#071B15] text-gray-400 hover:text-white'
-                              : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                        }`}
-                      >
-                        {st}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="relative w-full sm:w-56">
-                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                    <input
-                      type="text"
-                      placeholder="Search title, reference ID..."
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                      className={`w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border focus:outline-none ${
-                        isDarkMode
-                          ? 'bg-[#071B15] border-[#1E4336] text-white'
-                          : 'bg-[#F8FAF7] border-gray-200 text-gray-900'
-                      }`}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className={`border-b ${
-                    isDarkMode ? 'bg-[#071B15] border-[#1E4336] text-gray-400' : 'bg-gray-50 border-gray-200 text-gray-600'
-                  }`}>
-                    <tr>
-                      <th className="py-3 px-5 font-semibold">Reference ID</th>
-                      <th className="py-3 px-5 font-semibold">Reporter</th>
-                      <th className="py-3 px-5 font-semibold">Title & Category</th>
-                      <th className="py-3 px-5 font-semibold">Location</th>
-                      <th className="py-3 px-5 font-semibold">Observed Date</th>
-                      <th className="py-3 px-5 font-semibold">Photo</th>
-                      <th className="py-3 px-5 font-semibold">Status</th>
-                      <th className="py-3 px-5 font-semibold text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200 dark:divide-[#1E4336]">
-                    {loading ? (
-                      <tr>
-                        <td colSpan={8} className="py-8 text-center text-gray-400">Loading reports from MySQL...</td>
-                      </tr>
-                    ) : filteredReports.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="py-8 text-center text-gray-400">No issue reports matching this filter.</td>
-                      </tr>
-                    ) : (
-                      filteredReports.map((rep) => (
-                        <tr key={rep.report_id || rep.id} className="hover:bg-teal-500/5 transition-colors">
-                          <td className="py-3.5 px-5 font-mono text-gray-400">{rep.reference_id || `#${rep.report_id}`}</td>
-                          <td className="py-3.5 px-5">
-                            <span className="font-semibold block">{rep.student_name || rep.full_name || `User #${rep.user_id}`}</span>
-                            <span className="text-[11px] text-gray-400 block">{rep.college || rep.email || ''}</span>
-                          </td>
-                          <td className="py-3.5 px-5">
-                            <span className="font-semibold block text-gray-900 dark:text-white">{rep.title}</span>
-                            <span className="text-[10px] text-teal-600 dark:text-teal-400 block">{rep.category}</span>
-                          </td>
-                          <td className="py-3.5 px-5 text-gray-500">{rep.location}</td>
-                          <td className="py-3.5 px-5 text-gray-400 whitespace-nowrap">
-                            {rep.date_observed ? String(rep.date_observed).slice(0, 10) : '—'}
-                          </td>
-                          <td className="py-3.5 px-5">
-                            {rep.photo_url ? (
-                              <button
-                                onClick={() => setSelectedPhotoPreview(rep.photo_url)}
-                                className="px-2 py-1 rounded-lg bg-teal-500/15 text-teal-600 dark:text-teal-400 hover:bg-teal-500/25 border border-teal-500/30 flex items-center gap-1 cursor-pointer transition-colors"
-                              >
-                                <ImageIcon className="w-3.5 h-3.5" />
-                                <span>Evidence</span>
-                              </button>
-                            ) : (
-                              <span className="text-gray-400 text-[11px]">No photo</span>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-5">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                              rep.status === 'Resolved'
-                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                                : rep.status === 'Pending'
-                                  ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                                  : rep.status === 'In Progress'
-                                    ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30'
-                                    : rep.status === 'Under Review'
-                                      ? 'bg-yellow-500/15 text-yellow-600 dark:text-yellow-400 border border-yellow-500/30'
-                                      : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30'
-                            }`}>
-                              {rep.status}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-5 text-right">
-                            <button
-                              onClick={() => handleOpenReportReview(rep)}
-                              className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs cursor-pointer transition-colors shadow-xs"
-                            >
-                              Action
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <ReportsManagementView isDarkMode={isDarkMode} />
           )}
 
           {/* 5. CAMPAIGN MANAGEMENT */}

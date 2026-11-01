@@ -20,6 +20,9 @@ import {
   getAdminCampaigns,
   createAdminCampaign,
   updateAdminCampaign,
+  getCampaignStatsAndPerformance,
+  getCampaignParticipants,
+  getCampaignActivities,
   getPointsRoster,
   adjustUserPoints,
 } from '../controllers/adminManagementController.js';
@@ -46,8 +49,11 @@ router.get('/analytics/reports', getReportAnalytics);
 
 // 3. Management Endpoints
 router.get('/audit-logs', getAuditLogs);
+router.get('/campaigns/stats', getCampaignStatsAndPerformance);
 router.get('/campaigns', getAdminCampaigns);
 router.post('/campaigns', createAdminCampaign);
+router.get('/campaigns/:id/participants', getCampaignParticipants);
+router.get('/campaigns/:id/activities', getCampaignActivities);
 router.patch('/campaigns/:id', updateAdminCampaign);
 router.get('/points/users', getPointsRoster);
 router.post('/points/adjust', adjustUserPoints);

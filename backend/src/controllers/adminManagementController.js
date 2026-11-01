@@ -226,6 +226,191 @@ export async function updateAdminCampaign(req, res) {
 }
 
 /**
+ * GET /api/admin/campaigns/stats
+ * Real-time campaign KPI counts, status distribution, and performance metrics
+ */
+export async function getCampaignStatsAndPerformance(req, res) {
+  try {
+    const { metric = 'participants', timeframe = 'monthly' } = req.query;
+
+    const [counts] = await pool.query(`
+      SELECT
+        COUNT(*) as totalCampaigns,
+        SUM(CASE WHEN status = 'Upcoming' THEN 1 ELSE 0 END) as upcoming,
+        SUM(CASE WHEN status = 'Active' THEN 1 ELSE 0 END) as active,
+        SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) as completed,
+        SUM(CASE WHEN status = 'Cancelled' THEN 1 ELSE 0 END) as cancelled
+      FROM campaigns
+    `);
+
+    const [partRow] = await pool.query(`
+      SELECT COUNT(DISTINCT user_id) as totalParticipants
+      FROM campaign_participants
+      WHERE status = 'Active'
+    `);
+
+    const row = counts[0] || {};
+    const total = Number(row.totalCampaigns) || 0;
+    const upcoming = Number(row.upcoming) || 0;
+    const active = Number(row.active) || 0;
+    const completed = Number(row.completed) || 0;
+    const cancelled = Number(row.cancelled) || 0;
+    const totalParticipants = Number(partRow[0]?.totalParticipants) || 0;
+
+    const statusDistribution = [
+      { name: 'Upcoming', count: upcoming, percentage: total > 0 ? Math.round((upcoming / total) * 100) : 0, color: '#3B82F6' },
+      { name: 'Active', count: active, percentage: total > 0 ? Math.round((active / total) * 100) : 0, color: '#10B981' },
+      { name: 'Completed', count: completed, percentage: total > 0 ? Math.round((completed / total) * 100) : 0, color: '#059669' },
+      { name: 'Cancelled', count: cancelled, percentage: total > 0 ? Math.round((cancelled / total) * 100) : 0, color: '#EF4444' },
+    ];
+
+    // Monthly trends for performance chart (12 months: Jan – Dec)
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    // Query actual monthly data
+    const [partMonthly] = await pool.query(`
+      SELECT MONTH(joined_at) as m, COUNT(*) as count
+      FROM campaign_participants
+      GROUP BY MONTH(joined_at)
+    `);
+
+    const [actMonthly] = await pool.query(`
+      SELECT
+        MONTH(created_at) as m,
+        COUNT(*) as approvedActs,
+        COALESCE(SUM(CASE WHEN unit = 'kg' THEN CAST(quantity AS DECIMAL(10,2)) ELSE 0 END), 0) as wasteKg,
+        COALESCE(SUM(CASE WHEN unit = 'trees' THEN CAST(quantity AS DECIMAL(10,2)) ELSE 0 END), 0) as trees,
+        COALESCE(SUM(CASE WHEN unit = 'kWh' THEN CAST(quantity AS DECIMAL(10,2)) * 0.82 ELSE 0 END), 0) as co2eSaved
+      FROM activities
+      WHERE status = 'Approved' AND (campaign_id IS NOT NULL AND campaign_id != '')
+      GROUP BY MONTH(created_at)
+    `);
+
+    const partMap = {};
+    partMonthly.forEach((r) => { partMap[r.m] = Number(r.count); });
+
+    const actMap = {};
+    actMonthly.forEach((r) => {
+      actMap[r.m] = {
+        acts: Number(r.approvedActs) || 0,
+        waste: Number(r.wasteKg) || 0,
+        trees: Number(r.trees) || 0,
+        co2e: Math.round(Number(r.co2eSaved) || 0),
+      };
+    });
+
+    const performanceSeries = months.map((mName, idx) => {
+      const monthNum = idx + 1;
+      const pCount = partMap[monthNum] || 0;
+      const aData = actMap[monthNum] || { acts: 0, waste: 0, trees: 0, co2e: 0 };
+      return {
+        month: mName,
+        monthNum,
+        participants: pCount,
+        activities: aData.acts,
+        waste: aData.waste,
+        trees: aData.trees,
+        co2e: aData.co2e,
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      stats: {
+        totalCampaigns: total,
+        upcoming,
+        active,
+        completed,
+        cancelled,
+        totalParticipants,
+        statusDistribution,
+        performanceSeries,
+      },
+    });
+  } catch (err) {
+    console.error('[Admin Management Error] getCampaignStatsAndPerformance:', err);
+    return res.status(500).json({ success: false, error: 'Could not fetch campaign statistics.' });
+  }
+}
+
+/**
+ * GET /api/admin/campaigns/:id/participants
+ * List registered students for a campaign with verified points
+ */
+export async function getCampaignParticipants(req, res) {
+  try {
+    const campaignId = req.params.id;
+    const [rows] = await pool.query(`
+      SELECT
+        cp.participant_id,
+        cp.campaign_id,
+        cp.user_id,
+        cp.status as participation_status,
+        cp.role,
+        cp.joined_at,
+        u.full_name as student_name,
+        u.email as student_email,
+        u.college,
+        u.department,
+        COALESCE(act.campaign_acts, 0) as approved_campaign_activities,
+        COALESCE(act.campaign_pts, 0) as verified_eco_points
+      FROM campaign_participants cp
+      JOIN users u ON cp.user_id = u.user_id
+      LEFT JOIN (
+        SELECT
+          user_id,
+          campaign_id,
+          COUNT(*) as campaign_acts,
+          SUM(points_awarded) as campaign_pts
+        FROM activities
+        WHERE status = 'Approved'
+        GROUP BY user_id, campaign_id
+      ) act ON cp.user_id = act.user_id AND cp.campaign_id = act.campaign_id
+      WHERE cp.campaign_id = ?
+      ORDER BY cp.joined_at DESC
+    `, [campaignId]);
+
+    return res.status(200).json({
+      success: true,
+      participants: rows,
+    });
+  } catch (err) {
+    console.error('[Admin Management Error] getCampaignParticipants:', err);
+    return res.status(500).json({ success: false, error: 'Could not fetch campaign participants.' });
+  }
+}
+
+/**
+ * GET /api/admin/campaigns/:id/activities
+ * List student activities associated with this campaign
+ */
+export async function getCampaignActivities(req, res) {
+  try {
+    const campaignId = req.params.id;
+    const [rows] = await pool.query(`
+      SELECT
+        a.*,
+        u.full_name as student_name,
+        u.email as student_email,
+        u.department
+      FROM activities a
+      JOIN users u ON a.user_id = u.user_id
+      WHERE a.campaign_id = ?
+      ORDER BY a.created_at DESC
+    `, [campaignId]);
+
+    return res.status(200).json({
+      success: true,
+      activities: rows,
+    });
+  } catch (err) {
+    console.error('[Admin Management Error] getCampaignActivities:', err);
+    return res.status(500).json({ success: false, error: 'Could not fetch campaign activities.' });
+  }
+}
+
+
+/**
  * GET /api/admin/points/users
  * List users with verified points and point adjustments
  */

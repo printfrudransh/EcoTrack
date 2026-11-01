@@ -111,6 +111,18 @@ export function fetchAdminCampaignsApi() {
   return getJson('/campaigns');
 }
 
+export function fetchCampaignStatsAndPerformanceApi(params = {}) {
+  return getJson('/campaigns/stats', params);
+}
+
+export function fetchCampaignParticipantsApi(campaignId) {
+  return getJson(`/campaigns/${campaignId}/participants`);
+}
+
+export function fetchCampaignActivitiesApi(campaignId) {
+  return getJson(`/campaigns/${campaignId}/activities`);
+}
+
 export function createAdminCampaignApi(data) {
   return sendJson('/campaigns', 'POST', data);
 }

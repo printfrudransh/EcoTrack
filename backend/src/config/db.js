@@ -80,7 +80,9 @@ export async function initializeDatabase() {
         location VARCHAR(255) DEFAULT 'College Campus',
         campaign_id VARCHAR(100) DEFAULT NULL,
         photo_url VARCHAR(500) DEFAULT NULL,
-        status ENUM('Pending', 'Under Review', 'Approved', 'Rejected') DEFAULT 'Pending',
+        status ENUM('Pending', 'Under Review', 'Approved', 'Rejected', 'Flagged', 'Correction Requested') DEFAULT 'Pending',
+        risk_level ENUM('Low Risk', 'Medium Risk', 'High Risk') DEFAULT 'Low Risk',
+        correction_instructions TEXT DEFAULT NULL,
         points_awarded INT DEFAULT 0,
         admin_note TEXT DEFAULT NULL,
         rejection_reason TEXT DEFAULT NULL,
@@ -93,6 +95,19 @@ export async function initializeDatabase() {
         FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
+
+    // Migrate activities table columns if needed
+    const [actCols] = await connection.query(`SHOW COLUMNS FROM activities`);
+    const actColNames = actCols.map((c) => c.Field);
+    if (!actColNames.includes('risk_level')) {
+      await connection.query(`ALTER TABLE activities ADD COLUMN risk_level ENUM('Low Risk', 'Medium Risk', 'High Risk') DEFAULT 'Low Risk'`);
+    }
+    if (!actColNames.includes('correction_instructions')) {
+      await connection.query(`ALTER TABLE activities ADD COLUMN correction_instructions TEXT DEFAULT NULL`);
+    }
+    // Update activities.status enum to include Flagged and Correction Requested
+    await connection.query(`ALTER TABLE activities MODIFY COLUMN status ENUM('Pending', 'Under Review', 'Approved', 'Rejected', 'Flagged', 'Correction Requested') DEFAULT 'Pending'`);
+
 
     // 3. Activity Status History Table
     await connection.query(`
@@ -121,6 +136,8 @@ export async function initializeDatabase() {
         date_observed VARCHAR(50) NOT NULL,
         photo_url VARCHAR(500) DEFAULT NULL,
         status ENUM('Pending', 'Under Review', 'In Progress', 'Resolved', 'Rejected') DEFAULT 'Pending',
+        priority ENUM('Low', 'Medium', 'High', 'Urgent') DEFAULT 'Medium',
+        assigned_to VARCHAR(255) DEFAULT NULL,
         admin_note TEXT DEFAULT NULL,
         resolution_note TEXT DEFAULT NULL,
         rejection_reason TEXT DEFAULT NULL,
@@ -134,6 +151,16 @@ export async function initializeDatabase() {
         FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
+
+    // Migrate reports table columns if needed
+    const [repCols] = await connection.query(`SHOW COLUMNS FROM reports`);
+    const repColNames = repCols.map((c) => c.Field);
+    if (!repColNames.includes('priority')) {
+      await connection.query(`ALTER TABLE reports ADD COLUMN priority ENUM('Low', 'Medium', 'High', 'Urgent') DEFAULT 'Medium'`);
+    }
+    if (!repColNames.includes('assigned_to')) {
+      await connection.query(`ALTER TABLE reports ADD COLUMN assigned_to VARCHAR(255) DEFAULT NULL`);
+    }
 
     // 5. Report Status History Table
     await connection.query(`
