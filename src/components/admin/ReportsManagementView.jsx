@@ -25,6 +25,7 @@ import {
   fetchReportStatsApi,
   updateReportStatusApi,
   fetchReportHistoryApi,
+  fetchReportLocationSummaryApi,
 } from '../../services/reports';
 
 // 7 Standard Environmental Report Categories
@@ -73,16 +74,6 @@ const REPORT_CATEGORIES_META = {
   },
 };
 
-// Known Campus Hotspots on BMS College of Engineering Map
-const CAMPUS_ZONES = [
-  { name: 'Canteen Block', x: 28, y: 48, label: 'Canteen Block' },
-  { name: 'New Block - 2F', x: 68, y: 35, label: 'New Block - 2F' },
-  { name: 'Parking Area', x: 80, y: 75, label: 'Parking Area' },
-  { name: 'Academic Block', x: 48, y: 30, label: 'Academic Block' },
-  { name: 'Library & Quad', x: 42, y: 62, label: 'Main Library' },
-  { name: 'Sports Complex', x: 18, y: 78, label: 'Sports Arena' },
-  { name: 'Mechanical Labs', x: 62, y: 65, label: 'Mechanical Block' },
-];
 
 export default function ReportsManagementView({ isDarkMode = false }) {
   // Statistics
@@ -108,9 +99,10 @@ export default function ReportsManagementView({ isDarkMode = false }) {
   const [selectedStatus, setSelectedStatus] = useState('All');
   const [selectedDateRange, setSelectedDateRange] = useState('All Time');
 
-  // Interactive Map State
-  const [selectedMapPin, setSelectedMapPin] = useState(null);
-  const [mapZoomed, setMapZoomed] = useState(false);
+  // Campus Location Overview State
+  const [locationSummary, setLocationSummary] = useState([]);
+  const [selectedLocationFilter, setSelectedLocationFilter] = useState(null);
+  const [locationSort, setLocationSort] = useState('total'); // 'total' | 'pending'
 
   // Review Drawer state
   const [activeDrawerReport, setActiveDrawerReport] = useState(null);
@@ -134,7 +126,7 @@ export default function ReportsManagementView({ isDarkMode = false }) {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [statsData, repsData] = await Promise.all([
+      const [statsData, repsData, locData] = await Promise.all([
         fetchReportStatsApi(),
         fetchAdminReportsApi('All', {
           status: selectedStatus,
@@ -142,6 +134,7 @@ export default function ReportsManagementView({ isDarkMode = false }) {
           search: searchTerm,
           dateRange: selectedDateRange,
         }),
+        fetchReportLocationSummaryApi(),
       ]);
 
       if (statsData) {
@@ -149,6 +142,9 @@ export default function ReportsManagementView({ isDarkMode = false }) {
       }
       if (repsData?.success) {
         setReports(repsData.reports || []);
+      }
+      if (Array.isArray(locData)) {
+        setLocationSummary(locData);
       }
     } catch (err) {
       console.error('[Reports Management] loadData error:', err);
@@ -258,9 +254,19 @@ export default function ReportsManagementView({ isDarkMode = false }) {
     document.body.removeChild(link);
   };
 
-  // Client-side instant search filter
+  // Client-side instant search & location filter
   const filteredReports = useMemo(() => {
     return reports.filter((rep) => {
+      // Location filter if selected
+      if (selectedLocationFilter) {
+        const repLoc = (rep.location || '').trim();
+        if (selectedLocationFilter === 'Location Not Specified') {
+          if (repLoc && repLoc !== 'Location Not Specified') return false;
+        } else {
+          if (repLoc.toLowerCase() !== selectedLocationFilter.toLowerCase()) return false;
+        }
+      }
+
       const q = searchTerm.toLowerCase().trim();
       if (!q) return true;
       const refIdStr = (rep.reference_id || '').toLowerCase();
@@ -274,7 +280,7 @@ export default function ReportsManagementView({ isDarkMode = false }) {
         (rep.student_name || '').toLowerCase().includes(q)
       );
     });
-  }, [reports, searchTerm]);
+  }, [reports, searchTerm, selectedLocationFilter]);
 
   // Format report ID (e.g. RPT001)
   const formatReportId = (id) => `RPT${String(id).padStart(3, '0')}`;
@@ -339,25 +345,14 @@ export default function ReportsManagementView({ isDarkMode = false }) {
     }
   };
 
-  // Map pins derived from real reports
-  const mapHotspots = useMemo(() => {
-    return reports.map((rep, idx) => {
-      // Find matching campus zone by location string
-      const matchedZone = CAMPUS_ZONES.find((z) =>
-        (rep.location || '').toLowerCase().includes(z.name.toLowerCase().split(' ')[0])
-      ) || CAMPUS_ZONES[idx % CAMPUS_ZONES.length];
-
-      // Add a slight deterministic offset if multiple reports in same zone
-      const offsetX = ((idx * 7) % 10) - 5;
-      const offsetY = ((idx * 9) % 10) - 5;
-
-      return {
-        ...rep,
-        x: Math.min(Math.max(matchedZone.x + offsetX, 10), 90),
-        y: Math.min(Math.max(matchedZone.y + offsetY, 15), 85),
-      };
-    });
-  }, [reports]);
+  // Sorted location summary based on locationSort
+  const sortedLocationSummary = useMemo(() => {
+    const list = [...locationSummary];
+    if (locationSort === 'pending') {
+      return list.sort((a, b) => b.pending - a.pending || b.totalReports - a.totalReports);
+    }
+    return list.sort((a, b) => b.totalReports - a.totalReports || b.pending - a.pending);
+  }, [locationSummary, locationSort]);
 
   // Doughnut chart calculation for Reports by Category
   const categoryChartData = useMemo(() => {
@@ -547,148 +542,158 @@ export default function ReportsManagementView({ isDarkMode = false }) {
       {/* 3. MIDDLE SECTION: CAMPUS LOCATIONS MAP & REPORTS BY CATEGORY DOUGHNUT   */}
       {/* ========================================================================= */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Left Card: Report Locations (Campus) */}
+        {/* Left Card: Reports by Campus Location */}
         <div className={`p-6 rounded-3xl border shadow-xs flex flex-col justify-between ${
           isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#DCEBDD]'
         }`}>
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <MapPin className="w-4 h-4 text-emerald-600" />
-              <h3 className="font-bold text-sm font-['Outfit'] text-[#172B22] dark:text-white">
-                Report Locations (Campus)
-              </h3>
-            </div>
-            <button
-              onClick={() => setMapZoomed(!mapZoomed)}
-              title="Expand campus layout view"
-              className="p-1.5 rounded-lg border border-gray-200 dark:border-[#1E4336] text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-[#122E23] cursor-pointer"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-emerald-600" />
+                  <h3 className="font-bold text-sm font-['Outfit'] text-[#172B22] dark:text-white">
+                    Reports by Campus Location
+                  </h3>
+                </div>
+                <p className="text-[11px] text-[#728078] dark:text-gray-400 mt-0.5">
+                  Click a location row to filter the report directory below
+                </p>
+              </div>
 
-          {/* Stylized Campus Map Layout Graphic */}
-          <div className={`relative rounded-2xl overflow-hidden border border-[#DCEBDD] dark:border-[#1E4336] bg-[#EBF5ED] dark:bg-[#071F17] flex-1 min-h-[260px] p-4 flex items-center justify-center ${
-            mapZoomed ? 'min-h-[360px]' : ''
-          }`}>
-            {/* Campus Pathways and Green Spaces Vector Backdrop */}
-            <svg
-              viewBox="0 0 500 280"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              className="absolute inset-0 w-full h-full object-cover opacity-80"
-            >
-              {/* Green Lawns */}
-              <rect x="20" y="20" width="130" height="90" rx="8" fill="#D3EDD9" />
-              <rect x="180" y="20" width="140" height="80" rx="8" fill="#D3EDD9" />
-              <rect x="350" y="30" width="130" height="100" rx="8" fill="#D3EDD9" />
-              <rect x="30" y="140" width="120" height="110" rx="8" fill="#D3EDD9" />
-              <rect x="180" y="130" width="160" height="120" rx="8" fill="#D3EDD9" />
-              <rect x="370" y="160" width="110" height="90" rx="8" fill="#D3EDD9" />
-
-              {/* Pathways / Roads */}
-              <path d="M 0,120 L 500,120" stroke="#FFFFFF" strokeWidth="18" />
-              <path d="M 165,0 L 165,280" stroke="#FFFFFF" strokeWidth="16" />
-              <path d="M 345,0 L 345,280" stroke="#FFFFFF" strokeWidth="16" />
-              <path d="M 0,120 L 500,120" stroke="#E2E8F0" strokeWidth="1.5" strokeDasharray="4 4" />
-              <path d="M 165,0 L 165,280" stroke="#E2E8F0" strokeWidth="1.5" strokeDasharray="4 4" />
-              <path d="M 345,0 L 345,280" stroke="#E2E8F0" strokeWidth="1.5" strokeDasharray="4 4" />
-
-              {/* Campus Buildings Outlines */}
-              <g fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="1.5">
-                {/* Canteen Block */}
-                <rect x="40" y="35" width="85" height="55" rx="4" />
-                {/* Academic Block */}
-                <rect x="200" y="30" width="105" height="60" rx="4" />
-                {/* New Block - 2F */}
-                <rect x="370" y="45" width="95" height="70" rx="4" />
-                {/* Main Library */}
-                <rect x="200" y="145" width="120" height="75" rx="4" />
-                {/* Mechanical Block */}
-                <rect x="50" y="160" width="80" height="70" rx="4" />
-                {/* Sports Complex */}
-                <rect x="385" y="180" width="80" height="60" rx="4" />
-              </g>
-
-              {/* Building Labels */}
-              <text x="82" y="66" textAnchor="middle" fill="#64748B" fontSize="9" fontWeight="bold">Canteen Block</text>
-              <text x="252" y="64" textAnchor="middle" fill="#64748B" fontSize="9" fontWeight="bold">Academic Block</text>
-              <text x="417" y="84" textAnchor="middle" fill="#64748B" fontSize="9" fontWeight="bold">New Block - 2F</text>
-              <text x="260" y="186" textAnchor="middle" fill="#64748B" fontSize="9" fontWeight="bold">Main Library</text>
-              <text x="90" y="198" textAnchor="middle" fill="#64748B" fontSize="9" fontWeight="bold">Mech Block</text>
-              <text x="425" y="214" textAnchor="middle" fill="#64748B" fontSize="9" fontWeight="bold">Parking Area</text>
-            </svg>
-
-            {/* Status Pins plotted at coordinates */}
-            {mapHotspots.map((rep) => {
-              let pinBg = 'bg-amber-500 text-white';
-              if (rep.status === 'Resolved') pinBg = 'bg-emerald-600 text-white';
-              else if (rep.status === 'In Progress') pinBg = 'bg-purple-600 text-white';
-              else if (rep.status === 'Under Review') pinBg = 'bg-blue-600 text-white';
-              else if (rep.status === 'Rejected') pinBg = 'bg-rose-600 text-white';
-
-              return (
-                <button
-                  key={rep.report_id}
-                  onClick={() => setSelectedMapPin(rep)}
-                  style={{ left: `${rep.x}%`, top: `${rep.y}%` }}
-                  title={`${rep.title} (${rep.status})`}
-                  className={`absolute -translate-x-1/2 -translate-y-1/2 p-1.5 rounded-full shadow-lg transition-transform hover:scale-125 cursor-pointer z-10 border-2 border-white dark:border-[#071F17] ${pinBg}`}
+              <div className="flex items-center gap-2">
+                <select
+                  value={locationSort}
+                  onChange={(e) => setLocationSort(e.target.value)}
+                  className={`text-[11px] font-medium px-2.5 py-1 rounded-xl border focus:outline-none focus:border-emerald-500 cursor-pointer ${
+                    isDarkMode ? 'bg-[#071F17] border-[#1E4336] text-gray-300' : 'bg-gray-50 border-gray-200 text-gray-700'
+                  }`}
                 >
-                  <MapPin className="w-3.5 h-3.5 fill-current" />
-                </button>
-              );
-            })}
+                  <option value="total">Sort by Total Reports</option>
+                  <option value="pending">Sort by Pending</option>
+                </select>
 
-            {/* Selected Map Pin Popup Card */}
-            {selectedMapPin && (
-              <div className={`absolute bottom-3 left-3 right-3 p-3.5 rounded-2xl border shadow-xl z-20 flex items-start justify-between gap-3 animate-in fade-in slide-in-from-bottom-2 duration-150 ${
-                isDarkMode ? 'bg-[#0B231B] border-[#1E4336] text-white' : 'bg-white border-gray-200 text-[#172B22]'
-              }`}>
-                <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="font-mono font-bold text-xs text-emerald-600">
-                      {formatReportId(selectedMapPin.report_id)}
-                    </span>
-                    {getStatusBadge(selectedMapPin.status)}
-                    <span className="text-[10px] text-gray-400">&bull; {selectedMapPin.location}</span>
-                  </div>
-                  <h4 className="font-bold text-xs line-clamp-1">{selectedMapPin.title}</h4>
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400 line-clamp-1 mt-0.5">
-                    {selectedMapPin.description}
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                {selectedLocationFilter && (
                   <button
-                    onClick={() => handleOpenDrawer(selectedMapPin)}
-                    className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
+                    onClick={() => setSelectedLocationFilter(null)}
+                    className="flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:text-rose-700 bg-rose-50 dark:bg-rose-950/40 px-2 py-1 rounded-lg transition-colors cursor-pointer"
+                    title="Clear location filter"
                   >
-                    View
+                    <X className="w-3 h-3" />
+                    <span>Clear Filter</span>
                   </button>
-                  <button
-                    onClick={() => setSelectedMapPin(null)}
-                    className="p-1.5 rounded-xl text-gray-400 hover:text-gray-600 cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
+                )}
+              </div>
+            </div>
+
+            {selectedLocationFilter && (
+              <div className="mb-3 px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-[11px] text-emerald-800 dark:text-emerald-300 flex items-center justify-between">
+                <span>
+                  Filtering reports by location: <strong>{selectedLocationFilter}</strong>
+                </span>
+                <button
+                  onClick={() => setSelectedLocationFilter(null)}
+                  className="font-bold underline hover:no-underline ml-2 cursor-pointer"
+                >
+                  Show All Locations
+                </button>
               </div>
             )}
+
+            {/* Location Table */}
+            <div className="overflow-x-auto rounded-2xl border border-gray-100 dark:border-[#1E4336] max-h-[290px] overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className={`sticky top-0 z-10 text-[10px] uppercase font-bold tracking-wider ${
+                  isDarkMode ? 'bg-[#061D15] text-gray-400 border-b border-[#1E4336]' : 'bg-[#F8FAF7] text-[#728078] border-b border-[#DCEBDD]'
+                }`}>
+                  <tr>
+                    <th className="py-2.5 px-3">Reported Location</th>
+                    <th className="py-2.5 px-3 text-center">Total Reports</th>
+                    <th className="py-2.5 px-2 text-center">Pending</th>
+                    <th className="py-2.5 px-2 text-center">In Progress</th>
+                    <th className="py-2.5 px-2 text-center">Resolved</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 dark:divide-[#1E4336]">
+                  {sortedLocationSummary.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-xs text-gray-400">
+                        No reported locations found
+                      </td>
+                    </tr>
+                  ) : (
+                    sortedLocationSummary.map((locItem) => {
+                      const isSelected = selectedLocationFilter === locItem.location;
+                      return (
+                        <tr
+                          key={locItem.location}
+                          onClick={() => {
+                            if (isSelected) {
+                              setSelectedLocationFilter(null);
+                            } else {
+                              setSelectedLocationFilter(locItem.location);
+                            }
+                          }}
+                          className={`cursor-pointer transition-colors ${
+                            isSelected
+                              ? 'bg-emerald-100/60 dark:bg-emerald-950/70 font-semibold'
+                              : 'hover:bg-gray-50 dark:hover:bg-[#0E2D22]/60'
+                          }`}
+                        >
+                          <td className="py-2.5 px-3">
+                            <div className="flex items-center gap-1.5 truncate max-w-[170px]" title={locItem.location}>
+                              <MapPin className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-emerald-700 dark:text-emerald-300' : 'text-gray-400'}`} />
+                              <span className="truncate text-gray-900 dark:text-gray-100">
+                                {locItem.location}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-bold text-gray-900 dark:text-white">
+                            <span className="inline-block px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-[11px]">
+                              {locItem.totalReports}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-2 text-center">
+                            {locItem.pending > 0 ? (
+                              <span className="inline-block px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-bold text-[10px]">
+                                {locItem.pending}
+                              </span>
+                            ) : (
+                              <span className="text-gray-300 dark:text-gray-600 text-[10px]">—</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2 text-center">
+                            {locItem.inProgress > 0 ? (
+                              <span className="inline-block px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 font-bold text-[10px]">
+                                {locItem.inProgress}
+                              </span>
+                            ) : (
+                              <span className="text-gray-300 dark:text-gray-600 text-[10px]">—</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2 text-center">
+                            {locItem.resolved > 0 ? (
+                              <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-bold text-[10px]">
+                                {locItem.resolved}
+                              </span>
+                            ) : (
+                              <span className="text-gray-300 dark:text-gray-600 text-[10px]">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
 
-          {/* Map Status Legend */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 mt-2 border-t border-gray-100 dark:border-[#1E4336] text-[10px] font-semibold text-gray-500">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Pending
+          <div className="flex items-center justify-between pt-3 mt-2 border-t border-gray-100 dark:border-[#1E4336] text-[10px] text-gray-500">
+            <span>
+              {sortedLocationSummary.length} total campus location{sortedLocationSummary.length === 1 ? '' : 's'} reported
             </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-500" /> Under Review
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-purple-500" /> In Progress
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Resolved
+            <span>
+              {sortedLocationSummary.reduce((acc, l) => acc + l.totalReports, 0)} total reports logged
             </span>
           </div>
         </div>
@@ -850,13 +855,14 @@ export default function ReportsManagementView({ isDarkMode = false }) {
           </select>
 
           {/* Clear Filters */}
-          {(selectedCategory !== 'All' || selectedStatus !== 'All' || selectedDateRange !== 'All Time' || searchTerm) && (
+          {(selectedCategory !== 'All' || selectedStatus !== 'All' || selectedDateRange !== 'All Time' || searchTerm || selectedLocationFilter) && (
             <button
               onClick={() => {
                 setSelectedCategory('All');
                 setSelectedStatus('All');
                 setSelectedDateRange('All Time');
                 setSearchTerm('');
+                setSelectedLocationFilter(null);
               }}
               className="px-2.5 py-1.5 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg font-semibold transition-colors cursor-pointer"
             >

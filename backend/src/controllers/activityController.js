@@ -1,4 +1,5 @@
 import { pool } from '../config/db.js';
+import { calculateActivityReward } from '../utils/pointsFormulaEvaluator.js';
 
 // Valid Activity Categories
 const VALID_CATEGORIES = {
@@ -530,22 +531,9 @@ export async function updateActivityStatus(req, res) {
         if (ruleRows.length > 0 && ruleRows[0].is_enabled) {
           const rule = ruleRows[0];
           ruleVersion = rule.current_version;
-
-          if (rule.reward_method === 'quantity_based') {
-            const qtyNum = parseFloat(currentActivity.quantity || 0);
-            if (rule.minimum_quantity && qtyNum < parseFloat(rule.minimum_quantity)) {
-              pointsToAward = 0;
-              calculationDetails = `Quantity ${qtyNum} ${rule.unit || ''} below minimum ${rule.minimum_quantity}. 0 points awarded.`;
-            } else {
-              const rawPoints = Math.round(qtyNum * parseFloat(rule.points_per_unit || 0));
-              pointsToAward = Math.min(rule.maximum_points, rawPoints);
-              calculationDetails = `${qtyNum} ${rule.unit || 'unit'} × ${rule.points_per_unit} pts/${rule.unit || 'unit'} = ${rawPoints} pts${rawPoints > rule.maximum_points ? ` (capped at max ${rule.maximum_points} pts)` : ''}`;
-            }
-          } else {
-            // Fixed reward rule
-            pointsToAward = rule.fixed_points;
-            calculationDetails = `Fixed reward rule (v${rule.current_version}): ${rule.fixed_points} points awarded.`;
-          }
+          const rewardCalc = calculateActivityReward(rule, currentActivity.quantity);
+          pointsToAward = rewardCalc.points;
+          calculationDetails = rewardCalc.calculation_details;
         } else {
           // Fallback if rule disabled or not configured
           pointsToAward = 20;

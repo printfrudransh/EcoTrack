@@ -59,6 +59,7 @@ import {
   getUserAccountHistory,
   updateUserStatus,
   updateUserDetails,
+  getUserActivityAnalytics,
 } from '../controllers/adminUserController.js';
 
 // Points Management Endpoints
@@ -71,10 +72,19 @@ import {
   getPointsTransactions,
   createManualAdjustment,
   getAdminLeaderboard,
+  getLeaderboardStudents,
+  getLeaderboardDepartments,
+  getLeaderboardCampaigns,
   getCampaignRewardRules,
   saveCampaignRewardRule,
   previewActivityPoints,
+  validatePointsFormula,
 } from '../controllers/adminPointsController.js';
+
+import {
+  getReportLocationSummary,
+  getReportCategorySummary,
+} from '../controllers/reportController.js';
 
 // 3. Management Endpoints
 router.get('/audit-logs', getAuditLogs);
@@ -94,6 +104,7 @@ router.get('/users/stats', getUserStats);
 router.get('/users', getAdminUsers);
 router.get('/users/:id', getUserProfile);
 router.get('/users/:id/activities', getUserActivities);
+router.get('/users/:id/activity-analytics', getUserActivityAnalytics);
 router.get('/users/:id/campaigns', getUserCampaigns);
 router.get('/users/:id/points', getUserPointsLedger);
 router.get('/users/:id/reports', getUserReports);
@@ -110,9 +121,17 @@ router.patch('/points/rules/:id', updateActivityPointRule);
 router.get('/points/transactions', getPointsTransactions);
 router.post('/points/adjustments', createManualAdjustment);
 router.get('/points/leaderboard', getAdminLeaderboard);
+router.get('/points/leaderboard/students', getLeaderboardStudents);
+router.get('/points/leaderboard/departments', getLeaderboardDepartments);
+router.get('/points/leaderboard/campaigns', getLeaderboardCampaigns);
 router.get('/points/campaign-rewards', getCampaignRewardRules);
 router.post('/points/campaign-rewards', saveCampaignRewardRule);
 router.get('/points/preview-calculation', previewActivityPoints);
 router.post('/points/preview-calculation', previewActivityPoints);
+router.post('/points/validate-formula', validatePointsFormula);
+
+// Reports summary endpoints
+router.get('/reports/location-summary', getReportLocationSummary);
+router.get('/reports/category-summary', getReportCategorySummary);
 
 export default router;

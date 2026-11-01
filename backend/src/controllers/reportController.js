@@ -579,3 +579,80 @@ export async function getReportHistory(req, res) {
     });
   }
 }
+
+/**
+ * GET /api/admin/reports/location-summary
+ * Groups campus reports by actual reported location text from MySQL
+ */
+export async function getReportLocationSummary(req, res) {
+  try {
+    const [rows] = await pool.query(`
+      SELECT
+        COALESCE(NULLIF(TRIM(location), ''), 'Location Not Specified') as location,
+        COUNT(*) as totalReports,
+        SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) as pending,
+        SUM(CASE WHEN status = 'In Progress' THEN 1 ELSE 0 END) as inProgress,
+        SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END) as resolved,
+        SUM(CASE WHEN status = 'Under Review' THEN 1 ELSE 0 END) as underReview,
+        SUM(CASE WHEN status = 'Rejected' THEN 1 ELSE 0 END) as rejected
+      FROM reports
+      GROUP BY location
+      ORDER BY totalReports DESC, pending DESC
+    `);
+
+    return res.status(200).json({
+      success: true,
+      locations: rows.map(r => ({
+        location: r.location,
+        totalReports: Number(r.totalReports) || 0,
+        pending: Number(r.pending) || 0,
+        inProgress: Number(r.inProgress) || 0,
+        resolved: Number(r.resolved) || 0,
+        underReview: Number(r.underReview) || 0,
+        rejected: Number(r.rejected) || 0,
+      })),
+    });
+  } catch (err) {
+    console.error('[Report Controller Error] getReportLocationSummary:', err);
+    return res.status(500).json({ success: false, error: 'Could not fetch location report summary.' });
+  }
+}
+
+/**
+ * GET /api/admin/reports/category-summary
+ * Doughnut breakdown of reports by 7 environmental issue categories
+ */
+export async function getReportCategorySummary(req, res) {
+  try {
+    const [rows] = await pool.query(`
+      SELECT category, COUNT(*) as count
+      FROM reports
+      GROUP BY category
+    `);
+
+    const [totalRow] = await pool.query(`SELECT COUNT(*) as total FROM reports`);
+    const total = Number(totalRow[0]?.total) || 0;
+
+    const countMap = {};
+    rows.forEach(r => { countMap[r.category] = Number(r.count); });
+
+    const breakdown = REPORT_CATEGORIES.map(cat => {
+      const c = countMap[cat] || 0;
+      const pct = total > 0 ? Math.round((c / total) * 100) : 0;
+      return {
+        category: cat,
+        count: c,
+        percentage: pct,
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      total,
+      breakdown,
+    });
+  } catch (err) {
+    console.error('[Report Controller Error] getReportCategorySummary:', err);
+    return res.status(500).json({ success: false, error: 'Could not fetch category summary.' });
+  }
+}

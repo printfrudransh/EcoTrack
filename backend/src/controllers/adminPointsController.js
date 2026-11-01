@@ -1,4 +1,9 @@
 import { pool } from '../config/db.js';
+import {
+  calculateActivityReward,
+  validateCustomFormula,
+  evaluateSafeExpression,
+} from '../utils/pointsFormulaEvaluator.js';
 
 /**
  * GET /api/admin/points/overview
@@ -168,11 +173,15 @@ export async function getActivityPointRules(req, res) {
         reward_method,
         fixed_points,
         points_per_unit,
+        base_points,
+        formula_expression,
+        tier_ranges_json,
         unit,
         maximum_points,
         minimum_quantity,
         daily_limit,
         weekly_limit,
+        monthly_limit,
         is_enabled,
         current_version,
         updated_at,
@@ -190,7 +199,7 @@ export async function getActivityPointRules(req, res) {
 
 /**
  * GET /api/admin/points/rules/:id
- * Get single rule with its version audit history
+ * Get single rule with its version audit history and tiers
  */
 export async function getActivityPointRuleById(req, res) {
   try {
@@ -203,6 +212,10 @@ export async function getActivityPointRuleById(req, res) {
     if (rules.length === 0) {
       return res.status(404).json({ success: false, error: 'Activity point rule not found.' });
     }
+
+    const [tiers] = await pool.query(`
+      SELECT * FROM activity_point_rule_tiers WHERE rule_id = ? ORDER BY minimum_quantity ASC
+    `, [ruleId]);
 
     const [history] = await pool.query(`
       SELECT
@@ -223,7 +236,10 @@ export async function getActivityPointRuleById(req, res) {
 
     return res.status(200).json({
       success: true,
-      rule: rules[0],
+      rule: {
+        ...rules[0],
+        tiers,
+      },
       history,
     });
   } catch (err) {
@@ -279,11 +295,15 @@ export async function updateActivityPointRule(req, res) {
     const rewardMethod = body.rewardMethod || body.reward_method;
     const fixedPoints = body.fixedPoints !== undefined ? body.fixedPoints : body.fixed_points;
     const pointsPerUnit = body.pointsPerUnit !== undefined ? body.pointsPerUnit : body.points_per_unit;
+    const basePoints = body.basePoints !== undefined ? body.basePoints : body.base_points;
+    const formulaExpression = body.formulaExpression !== undefined ? body.formulaExpression : body.formula_expression;
+    const tierRangesJson = body.tierRangesJson !== undefined ? body.tierRangesJson : body.tier_ranges_json;
     const unit = body.unit;
     const maximumPoints = body.maximumPoints !== undefined ? body.maximumPoints : body.maximum_points;
     const minimumQuantity = body.minimumQuantity !== undefined ? body.minimumQuantity : body.minimum_quantity;
     const dailyLimit = body.dailyLimit !== undefined ? body.dailyLimit : body.daily_limit;
     const weeklyLimit = body.weeklyLimit !== undefined ? body.weeklyLimit : body.weekly_limit;
+    const monthlyLimit = body.monthlyLimit !== undefined ? body.monthlyLimit : body.monthly_limit;
     const isEnabled = body.isEnabled !== undefined ? body.isEnabled : body.is_enabled;
     const changeReason = body.changeReason || body.reason;
 
@@ -293,24 +313,72 @@ export async function updateActivityPointRule(req, res) {
     }
 
     const currentRule = rules[0];
+    const method = rewardMethod || currentRule.reward_method;
+
+    // Validate method
+    const validMethods = ['fixed', 'points_per_unit', 'quantity_based', 'tier_based', 'base_plus_quantity', 'custom_formula'];
+    if (!validMethods.includes(method)) {
+      return res.status(400).json({ success: false, error: `Invalid reward method '${method}'.` });
+    }
 
     // Validate inputs
     const numFixedPoints = fixedPoints !== undefined ? Math.max(0, parseInt(fixedPoints, 10)) : currentRule.fixed_points;
     const numPointsPerUnit = pointsPerUnit !== undefined ? Math.max(0, parseFloat(pointsPerUnit)) : currentRule.points_per_unit;
+    const numBasePoints = basePoints !== undefined ? Math.max(0, parseInt(basePoints, 10)) : (currentRule.base_points || 0);
     const numMaxPoints = maximumPoints !== undefined ? Math.max(1, parseInt(maximumPoints, 10)) : currentRule.maximum_points;
     const numMinQty = minimumQuantity !== undefined ? Math.max(0, parseFloat(minimumQuantity)) : currentRule.minimum_quantity;
-    const method = rewardMethod || currentRule.reward_method;
     const enabled = isEnabled !== undefined ? (isEnabled ? 1 : 0) : currentRule.is_enabled;
+
+    // Validate custom formula if selected
+    let cleanFormula = formulaExpression !== undefined ? (formulaExpression ? String(formulaExpression).trim() : null) : currentRule.formula_expression;
+    if (method === 'custom_formula') {
+      if (!cleanFormula) {
+        return res.status(400).json({ success: false, error: 'A custom mathematical formula expression is required for custom_formula method.' });
+      }
+      const validation = validateCustomFormula(cleanFormula);
+      if (!validation.valid) {
+        return res.status(400).json({ success: false, error: `Custom formula error: ${validation.error}` });
+      }
+    }
+
+    // Validate tiers if tier_based
+    let tiersArray = [];
+    let serializedTiers = null;
+    if (method === 'tier_based') {
+      if (typeof tierRangesJson === 'string') {
+        try {
+          tiersArray = JSON.parse(tierRangesJson);
+        } catch (e) {
+          return res.status(400).json({ success: false, error: 'Invalid JSON format for tier ranges.' });
+        }
+      } else if (Array.isArray(tierRangesJson)) {
+        tiersArray = tierRangesJson;
+      }
+
+      if (!Array.isArray(tiersArray) || tiersArray.length === 0) {
+        return res.status(400).json({ success: false, error: 'At least one reward tier range is required for tier_based method.' });
+      }
+
+      serializedTiers = JSON.stringify(tiersArray);
+    } else if (tierRangesJson !== undefined) {
+      serializedTiers = typeof tierRangesJson === 'string' ? tierRangesJson : JSON.stringify(tierRangesJson);
+    } else {
+      serializedTiers = currentRule.tier_ranges_json;
+    }
 
     const prevConfig = {
       reward_method: currentRule.reward_method,
       fixed_points: currentRule.fixed_points,
       points_per_unit: currentRule.points_per_unit,
+      base_points: currentRule.base_points,
+      formula_expression: currentRule.formula_expression,
+      tier_ranges_json: currentRule.tier_ranges_json,
       unit: currentRule.unit,
       maximum_points: currentRule.maximum_points,
       minimum_quantity: currentRule.minimum_quantity,
       daily_limit: currentRule.daily_limit,
       weekly_limit: currentRule.weekly_limit,
+      monthly_limit: currentRule.monthly_limit,
       is_enabled: currentRule.is_enabled,
       version: currentRule.current_version,
     };
@@ -321,11 +389,15 @@ export async function updateActivityPointRule(req, res) {
       reward_method: method,
       fixed_points: numFixedPoints,
       points_per_unit: numPointsPerUnit,
+      base_points: numBasePoints,
+      formula_expression: cleanFormula,
+      tier_ranges_json: serializedTiers,
       unit: unit !== undefined ? unit : currentRule.unit,
       maximum_points: numMaxPoints,
       minimum_quantity: numMinQty,
       daily_limit: dailyLimit !== undefined ? dailyLimit : currentRule.daily_limit,
       weekly_limit: weeklyLimit !== undefined ? weeklyLimit : currentRule.weekly_limit,
+      monthly_limit: monthlyLimit !== undefined ? monthlyLimit : currentRule.monthly_limit,
       is_enabled: enabled,
       version: newVersion,
     };
@@ -337,11 +409,15 @@ export async function updateActivityPointRule(req, res) {
         reward_method = ?,
         fixed_points = ?,
         points_per_unit = ?,
+        base_points = ?,
+        formula_expression = ?,
+        tier_ranges_json = ?,
         unit = ?,
         maximum_points = ?,
         minimum_quantity = ?,
         daily_limit = ?,
         weekly_limit = ?,
+        monthly_limit = ?,
         is_enabled = ?,
         current_version = ?,
         updated_by = ?
@@ -350,16 +426,36 @@ export async function updateActivityPointRule(req, res) {
       method,
       numFixedPoints,
       numPointsPerUnit,
+      numBasePoints,
+      cleanFormula,
+      serializedTiers,
       newConfig.unit,
       numMaxPoints,
       numMinQty,
       newConfig.daily_limit,
       newConfig.weekly_limit,
+      newConfig.monthly_limit,
       enabled,
       newVersion,
       adminId,
       ruleId,
     ]);
+
+    // If tier_based, also sync activity_point_rule_tiers table
+    if (method === 'tier_based' && tiersArray.length > 0) {
+      await connection.query(`DELETE FROM activity_point_rule_tiers WHERE rule_id = ?`, [ruleId]);
+      for (const t of tiersArray) {
+        const minQ = parseFloat(t.minQuantity || t.min_quantity || t.minimum_quantity || 0);
+        const maxQ = t.maxQuantity !== undefined || t.max_quantity !== undefined || t.maximum_quantity !== undefined
+          ? (t.maxQuantity !== null && t.maxQuantity !== '' ? parseFloat(t.maxQuantity || t.max_quantity || t.maximum_quantity) : null)
+          : null;
+        const pts = parseInt(t.points || t.reward_points || t.rewardPoints || 0, 10);
+        await connection.query(`
+          INSERT INTO activity_point_rule_tiers (rule_id, minimum_quantity, maximum_quantity, reward_points)
+          VALUES (?, ?, ?, ?)
+        `, [ruleId, minQ, maxQ, pts]);
+      }
+    }
 
     // Insert into rule history
     await connection.query(`
@@ -376,6 +472,20 @@ export async function updateActivityPointRule(req, res) {
       changeReason || `Updated rule configuration (v${newVersion})`,
     ]);
 
+    // Format human readable description for audit log
+    let descDetails = '';
+    if (method === 'fixed') {
+      descDetails = `${numFixedPoints} pts fixed`;
+    } else if (method === 'points_per_unit' || method === 'quantity_based') {
+      descDetails = `${numPointsPerUnit} pts/${newConfig.unit || 'unit'} (max ${numMaxPoints})`;
+    } else if (method === 'base_plus_quantity') {
+      descDetails = `${numBasePoints} base + ${numPointsPerUnit} pts/${newConfig.unit || 'unit'} (max ${numMaxPoints})`;
+    } else if (method === 'tier_based') {
+      descDetails = `Tier-based (${tiersArray.length} tiers)`;
+    } else if (method === 'custom_formula') {
+      descDetails = `Custom formula: ${cleanFormula}`;
+    }
+
     // Record in admin audit logs
     await connection.query(`
       INSERT INTO admin_audit_logs
@@ -384,7 +494,7 @@ export async function updateActivityPointRule(req, res) {
     `, [
       adminId,
       `RULE#${ruleId}`,
-      `Configured points for "${currentRule.activity_name}": ${method === 'fixed' ? `${numFixedPoints} pts fixed` : `${numPointsPerUnit} pts/${newConfig.unit || 'unit'} (max ${numMaxPoints})`}. Reason: ${changeReason || 'Rule adjusted'}`
+      `Configured points for "${currentRule.activity_name}" [${method}]: ${descDetails}. Reason: ${changeReason || 'Rule adjusted'}`
     ]);
 
     await connection.commit();
@@ -730,7 +840,7 @@ export async function saveCampaignRewardRule(req, res) {
 }
 
 /**
- * GET /api/admin/points/preview-calculation
+ * GET or POST /api/admin/points/preview-calculation
  * Helper endpoint to preview calculated points for an activity submission given active MySQL rules
  */
 export async function previewActivityPoints(req, res) {
@@ -788,44 +898,27 @@ export async function previewActivityPoints(req, res) {
       });
     }
 
-    let calculatedPoints = 0;
-    let explanation = '';
-    let rawPoints = 0;
+    const calculation = calculateActivityReward(rule, targetQuantity);
 
-    if (rule.reward_method === 'quantity_based') {
-      const qtyNum = parseFloat(targetQuantity || 0);
-      if (rule.minimum_quantity && qtyNum < parseFloat(rule.minimum_quantity)) {
-        calculatedPoints = 0;
-        explanation = `Submitted quantity (${qtyNum} ${rule.unit || ''}) is below minimum eligible quantity (${rule.minimum_quantity} ${rule.unit || ''}).`;
-      } else {
-        rawPoints = Math.round(qtyNum * parseFloat(rule.points_per_unit || 0));
-        calculatedPoints = Math.min(rule.maximum_points, rawPoints);
-        explanation = `${qtyNum} ${rule.unit || 'unit'} × ${rule.points_per_unit} pts/${rule.unit || 'unit'} = ${rawPoints} pts${rawPoints > rule.maximum_points ? ` (capped at max ${rule.maximum_points} pts)` : ''}`;
-      }
-    } else {
-      // Fixed reward
-      calculatedPoints = rule.fixed_points;
-      explanation = `Fixed reward: ${rule.fixed_points} points per approved activity.`;
-    }
-
-    const isCapped = rule.reward_method === 'quantity_based' && rule.maximum_points && (rawPoints > rule.maximum_points);
     const resultPayload = {
       hasRule: true,
       isEnabled: true,
-      points: calculatedPoints,
-      calculated_points: calculatedPoints,
-      explanation,
-      calculation_details: explanation,
+      points: calculation.points,
+      calculated_points: calculation.points,
+      explanation: calculation.explanation,
+      calculation_details: calculation.explanation,
       rule,
       rule_version: rule.current_version,
       activity_name: rule.activity_name,
       reward_method: rule.reward_method,
       fixed_points: rule.fixed_points,
       points_per_unit: rule.points_per_unit,
+      base_points: rule.base_points,
+      formula_expression: rule.formula_expression,
       unit: rule.unit,
       maximum_points: rule.maximum_points,
       minimum_quantity: rule.minimum_quantity,
-      is_capped: isCapped,
+      is_capped: calculation.isCapped,
     };
 
     return res.status(200).json({
@@ -836,5 +929,315 @@ export async function previewActivityPoints(req, res) {
   } catch (err) {
     console.error('[Admin Points Controller Error] previewActivityPoints:', err);
     return res.status(500).json({ success: false, error: 'Could not preview points calculation.' });
+  }
+}
+
+/**
+ * POST /api/admin/points/validate-formula
+ * Safely test and validate custom formula expression or tier configuration
+ */
+export async function validatePointsFormula(req, res) {
+  try {
+    const {
+      formula,
+      sampleQuantity = 5,
+      basePoints = 0,
+      pointsPerUnit = 0,
+      maximumPoints = 100,
+      multiplier = 1,
+    } = req.body || {};
+
+    if (!formula || typeof formula !== 'string' || !formula.trim()) {
+      return res.status(400).json({ success: false, valid: false, error: 'Formula expression cannot be empty.' });
+    }
+
+    const validation = validateCustomFormula(formula);
+    if (!validation.valid) {
+      return res.status(200).json({
+        success: true,
+        valid: false,
+        error: validation.error,
+      });
+    }
+
+    const numQty = parseFloat(sampleQuantity) || 0;
+    const numBase = parseFloat(basePoints) || 0;
+    const numPpu = parseFloat(pointsPerUnit) || 0;
+    const numMax = parseFloat(maximumPoints) || 100;
+    const numMult = parseFloat(multiplier) || 1;
+
+    let evalVal;
+    try {
+      evalVal = evaluateSafeExpression(formula, {
+        verified_quantity: numQty,
+        quantity: numQty,
+        base_points: numBase,
+        points_per_unit: numPpu,
+        max_points: numMax,
+        maximum_points: numMax,
+        activity_multiplier: numMult,
+        campaign_multiplier: 1,
+      });
+    } catch (evalErr) {
+      return res.status(200).json({
+        success: true,
+        valid: false,
+        error: evalErr.message,
+      });
+    }
+
+    const rawPoints = Math.round(Number(evalVal) || 0);
+    const cappedPoints = Math.min(numMax, Math.max(0, rawPoints));
+
+    return res.status(200).json({
+      success: true,
+      valid: true,
+      sampleQuantity: numQty,
+      calculatedPoints: cappedPoints,
+      rawPoints,
+      isCapped: rawPoints > numMax,
+      explanation: `Calculated ${cappedPoints} points for sample quantity ${numQty} using '${formula}'`,
+    });
+  } catch (err) {
+    console.error('[Admin Points Controller Error] validatePointsFormula:', err);
+    return res.status(500).json({ success: false, error: 'Could not evaluate points formula.' });
+  }
+}
+
+/**
+ * GET /api/admin/points/leaderboard/students
+ * Filterable student points leaderboard with KPI summary
+ */
+export async function getLeaderboardStudents(req, res) {
+  try {
+    const {
+      period = 'all',
+      startDate,
+      endDate,
+      department,
+      category,
+      limit = 50,
+    } = req.query;
+
+    let dateCondition = '';
+    const params = [];
+
+    if (period === 'monthly') {
+      dateCondition = ' AND MONTH(pt.created_at) = MONTH(CURRENT_DATE()) AND YEAR(pt.created_at) = YEAR(CURRENT_DATE())';
+    } else if (period === 'yearly') {
+      dateCondition = ' AND YEAR(pt.created_at) = YEAR(CURRENT_DATE())';
+    } else if (period === 'custom' && startDate && endDate) {
+      dateCondition = ' AND DATE(pt.created_at) BETWEEN ? AND ?';
+      params.push(startDate, endDate);
+    }
+
+    let catJoin = '';
+    let catCondition = '';
+    if (category && category !== 'All' && category !== 'All Categories') {
+      catJoin = ' LEFT JOIN activities a ON pt.reference_id = CONCAT(\'ACT\', LPAD(a.activity_id, 3, \'0\'))';
+      catCondition = ' AND (a.category_name = ? OR a.category_id = ?)';
+      params.push(category, category);
+    }
+
+    let deptCondition = '';
+    if (department && department !== 'All' && department !== 'All Departments') {
+      deptCondition = ' AND u.department = ?';
+      params.push(department);
+    }
+
+    // 1. KPI Statistics
+    const [kpiRows] = await pool.query(`
+      SELECT
+        COUNT(DISTINCT CASE WHEN ranked_points > 0 THEN user_id END) as totalRankedStudents,
+        COALESCE(MAX(ranked_points), 0) as highestStudentPoints,
+        COUNT(DISTINCT CASE WHEN ranked_points > 0 AND department IS NOT NULL AND department != '' THEN department END) as totalDepartmentContributors
+      FROM (
+        SELECT
+          u.user_id,
+          u.department,
+          COALESCE(SUM(pt.points_delta), 0) as ranked_points
+        FROM users u
+        LEFT JOIN points_transactions pt ON u.user_id = pt.user_id ${dateCondition}
+        WHERE u.role = 'student'
+        GROUP BY u.user_id, u.department
+      ) as user_totals
+    `, params.slice(0, (period === 'custom' && startDate && endDate ? 2 : 0)));
+
+    const [thisMonthRows] = await pool.query(`
+      SELECT COALESCE(SUM(points_delta), 0) as pointsAwardedThisMonth
+      FROM points_transactions
+      WHERE points_delta > 0
+        AND MONTH(created_at) = MONTH(CURRENT_DATE())
+        AND YEAR(created_at) = YEAR(CURRENT_DATE())
+    `);
+
+    // 2. Query Student Rankings
+    const studentQuery = `
+      SELECT
+        u.user_id,
+        COALESCE(u.student_id, CONCAT('1BM23CS0', LPAD(u.user_id, 2, '0'))) as student_id,
+        u.full_name,
+        u.department,
+        u.college,
+        COALESCE(SUM(pt.points_delta), 0) as total_points,
+        COUNT(CASE WHEN pt.transaction_type = 'Activity Reward' THEN 1 END) as approved_activities,
+        COUNT(CASE WHEN pt.transaction_type = 'Campaign Bonus' THEN 1 END) as campaign_bonuses,
+        MAX(pt.created_at) as last_point_date
+      FROM users u
+      LEFT JOIN points_transactions pt ON u.user_id = pt.user_id ${dateCondition}
+      ${catJoin}
+      WHERE u.role = 'student' ${deptCondition} ${catCondition}
+      GROUP BY u.user_id, u.student_id, u.full_name, u.department, u.college
+      HAVING total_points > 0 OR approved_activities > 0
+      ORDER BY total_points DESC, approved_activities DESC
+      LIMIT ?
+    `;
+
+    const [students] = await pool.query(studentQuery, [...params, Math.min(200, Math.max(1, parseInt(limit, 10)))]);
+
+    const determineTier = (pts) => {
+      if (pts >= 500) return { name: 'Eco Legend', color: 'from-amber-400 to-amber-600', badgeClass: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border-amber-300' };
+      if (pts >= 250) return { name: 'Eco Champion', color: 'from-emerald-400 to-emerald-600', badgeClass: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300' };
+      if (pts >= 100) return { name: 'Eco Explorer', color: 'from-blue-400 to-blue-600', badgeClass: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border-blue-300' };
+      return { name: 'Eco Starter', color: 'from-gray-400 to-gray-600', badgeClass: 'bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-300 border-gray-300' };
+    };
+
+    const rankings = students.map((s, idx) => {
+      const pts = Number(s.total_points) || 0;
+      return {
+        rank: idx + 1,
+        user_id: s.user_id,
+        student_id: s.student_id,
+        full_name: s.full_name,
+        department: s.department || 'General Campus',
+        college: s.college,
+        approved_activities: Number(s.approved_activities) || 0,
+        eco_points: pts,
+        total_points: pts,
+        campaign_bonuses: Number(s.campaign_bonuses) || 0,
+        last_point_date: s.last_point_date,
+        tier: determineTier(pts),
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      stats: {
+        totalRankedStudents: Number(kpiRows[0]?.totalRankedStudents) || 0,
+        highestStudentPoints: Number(kpiRows[0]?.highestStudentPoints) || 0,
+        totalDepartmentContributors: Number(kpiRows[0]?.totalDepartmentContributors) || 0,
+        pointsAwardedThisMonth: Number(thisMonthRows[0]?.pointsAwardedThisMonth) || 0,
+      },
+      rankings,
+    });
+  } catch (err) {
+    console.error('[Admin Points Controller Error] getLeaderboardStudents:', err);
+    return res.status(500).json({ success: false, error: 'Could not fetch student leaderboard.' });
+  }
+}
+
+/**
+ * GET /api/admin/points/leaderboard/departments
+ * Department-wise sustainability leaderboard rankings
+ */
+export async function getLeaderboardDepartments(req, res) {
+  try {
+    const { period = 'all' } = req.query;
+
+    let dateCondition = '';
+    if (period === 'monthly') {
+      dateCondition = ' AND MONTH(pt.created_at) = MONTH(CURRENT_DATE()) AND YEAR(pt.created_at) = YEAR(CURRENT_DATE())';
+    } else if (period === 'yearly') {
+      dateCondition = ' AND YEAR(pt.created_at) = YEAR(CURRENT_DATE())';
+    }
+
+    const [rows] = await pool.query(`
+      SELECT
+        u.department,
+        COUNT(DISTINCT u.user_id) as total_students,
+        COUNT(DISTINCT CASE WHEN pt.points_delta > 0 THEN u.user_id END) as participating_students,
+        COALESCE(SUM(pt.points_delta), 0) as total_points,
+        COUNT(CASE WHEN pt.transaction_type = 'Activity Reward' THEN 1 END) as approved_activities
+      FROM users u
+      LEFT JOIN points_transactions pt ON u.user_id = pt.user_id ${dateCondition}
+      WHERE u.role = 'student' AND u.department IS NOT NULL AND u.department != ''
+      GROUP BY u.department
+      ORDER BY total_points DESC, approved_activities DESC
+    `);
+
+    const departments = rows.map((r, idx) => {
+      const pts = Number(r.total_points) || 0;
+      const partStudents = Number(r.participating_students) || 0;
+      const avg = partStudents > 0 ? Math.round(pts / partStudents) : 0;
+
+      return {
+        rank: idx + 1,
+        department: r.department,
+        total_students: Number(r.total_students) || 0,
+        participating_students: partStudents,
+        approved_activities: Number(r.approved_activities) || 0,
+        total_points: pts,
+        average_points_per_student: avg,
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      departments,
+    });
+  } catch (err) {
+    console.error('[Admin Points Controller Error] getLeaderboardDepartments:', err);
+    return res.status(500).json({ success: false, error: 'Could not fetch department rankings.' });
+  }
+}
+
+/**
+ * GET /api/admin/points/leaderboard/campaigns
+ * Campaign-wise points and volunteer impact rankings
+ */
+export async function getLeaderboardCampaigns(req, res) {
+  try {
+    const [rows] = await pool.query(`
+      SELECT
+        c.campaign_id,
+        c.title,
+        c.category,
+        c.status,
+        COUNT(DISTINCT cp.participant_id) as participating_students,
+        COUNT(DISTINCT CASE WHEN a.status = 'Approved' THEN a.activity_id END) as approved_activities,
+        COALESCE(SUM(CASE WHEN pt.transaction_type = 'Campaign Activity' THEN pt.points_delta ELSE 0 END), 0) as campaign_points,
+        COALESCE(SUM(CASE WHEN pt.transaction_type = 'Campaign Bonus' THEN pt.points_delta ELSE 0 END), 0) as bonus_points
+      FROM campaigns c
+      LEFT JOIN campaign_participants cp ON c.campaign_id = cp.campaign_id
+      LEFT JOIN activities a ON c.campaign_id = a.campaign_id
+      LEFT JOIN points_transactions pt ON pt.reference_type = 'campaign' AND (pt.reference_id = c.campaign_id OR pt.reference_id = CONCAT('CMP', c.campaign_id) OR pt.reference_id = CONCAT('CMP0', c.campaign_id))
+      GROUP BY c.campaign_id, c.title, c.category, c.status
+      ORDER BY (campaign_points + bonus_points) DESC, participating_students DESC
+    `);
+
+    const campaigns = rows.map((c, idx) => {
+      const campPts = Number(c.campaign_points) || 0;
+      const bonusPts = Number(c.bonus_points) || 0;
+      return {
+        rank: idx + 1,
+        campaign_id: c.campaign_id,
+        title: c.title,
+        category: c.category,
+        status: c.status,
+        participating_students: Number(c.participating_students) || 0,
+        approved_activities: Number(c.approved_activities) || 0,
+        campaign_points: campPts,
+        bonus_points: bonusPts,
+        total_points: campPts + bonusPts,
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      campaigns,
+    });
+  } catch (err) {
+    console.error('[Admin Points Controller Error] getLeaderboardCampaigns:', err);
+    return res.status(500).json({ success: false, error: 'Could not fetch campaign leaderboard.' });
   }
 }

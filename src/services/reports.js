@@ -174,3 +174,43 @@ export async function fetchReportHistoryApi(reportId) {
     return [];
   }
 }
+
+/**
+ * Fetch campus reports grouped by actual reported location text
+ */
+export async function fetchReportLocationSummaryApi() {
+  try {
+    const res = await fetch(`${API_BASE}/admin/location-summary`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return data.locations || [];
+    }
+    return [];
+  } catch (err) {
+    console.error('[Reports Service] fetchReportLocationSummaryApi error:', err);
+    return [];
+  }
+}
+
+/**
+ * Fetch campus reports breakdown by category
+ */
+export async function fetchReportCategorySummaryApi() {
+  try {
+    const res = await fetch(`${API_BASE}/admin/category-summary`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return data;
+    }
+    return { total: 0, breakdown: [] };
+  } catch (err) {
+    console.error('[Reports Service] fetchReportCategorySummaryApi error:', err);
+    return { total: 0, breakdown: [] };
+  }
+}

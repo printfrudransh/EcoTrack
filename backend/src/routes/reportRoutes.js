@@ -5,6 +5,8 @@ import {
   getReportById,
   getAdminReports,
   getReportStats,
+  getReportLocationSummary,
+  getReportCategorySummary,
   updateReportStatus,
   getReportHistory,
 } from '../controllers/reportController.js';
@@ -33,6 +35,20 @@ router.get(
   '/admin/stats',
   requireAdmin,
   getReportStats
+);
+
+// Administrator route: location summary
+router.get(
+  '/admin/location-summary',
+  requireAdmin,
+  getReportLocationSummary
+);
+
+// Administrator route: category summary
+router.get(
+  '/admin/category-summary',
+  requireAdmin,
+  getReportCategorySummary
 );
 
 // 4. Administrator route: view all reports across campus

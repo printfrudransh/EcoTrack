@@ -32,6 +32,9 @@ import {
   Edit,
   Mail,
   GraduationCap,
+  Activity,
+  BarChart2,
+  PieChart,
 } from 'lucide-react';
 import CampusBannerIllustration from './CampusBannerIllustration';
 import {
@@ -39,6 +42,7 @@ import {
   fetchAdminUsersApi,
   fetchUserProfileApi,
   fetchUserActivitiesApi,
+  fetchUserActivityAnalyticsApi,
   fetchUserCampaignsApi,
   fetchUserPointsLedgerApi,
   fetchUserReportsApi,
@@ -77,6 +81,13 @@ export default function UserManagementView({ isDarkMode = false }) {
   const [profileData, setProfileData] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileTab, setProfileTab] = useState('overview'); // 'overview' | 'activities' | 'campaigns' | 'points' | 'reports' | 'history'
+
+  // Student Activity Analytics State (Module 4)
+  const [studentAnalytics, setStudentAnalytics] = useState(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [catDistributionFilter, setCatDistributionFilter] = useState('approved'); // 'all' | 'approved' | 'pending' | 'rejected'
+  const [mostPerformedLimit, setMostPerformedLimit] = useState('top5'); // 'top5' | 'top10'
+  const [analyticsTrendPeriod, setAnalyticsTrendPeriod] = useState('monthly'); // 'daily' | 'monthly'
 
   // Sub-data for Drawer Tabs
   const [studentActivities, setStudentActivities] = useState([]);
@@ -172,14 +183,24 @@ export default function UserManagementView({ isDarkMode = false }) {
     setActionErrorMsg('');
 
     try {
-      const res = await fetchUserProfileApi(userId);
+      const [res, analyticsRes] = await Promise.all([
+        fetchUserProfileApi(userId),
+        fetchUserActivityAnalyticsApi(userId),
+      ]);
+
       if (res.success && res.profile) {
         setProfileData(res.profile);
         setNewDepartment(res.profile.department || '');
         setAdminNoteInput(res.profile.admin_notes || '');
       }
+
+      if (analyticsRes && analyticsRes.success) {
+        setStudentAnalytics(analyticsRes);
+      } else {
+        setStudentAnalytics(null);
+      }
     } catch (err) {
-      console.error('Failed to load profile:', err);
+      console.error('Failed to load profile or analytics:', err);
     } finally {
       setProfileLoading(false);
     }
@@ -931,6 +952,361 @@ export default function UserManagementView({ isDarkMode = false }) {
                               {profileData.stats.pending_activities}
                             </div>
                           </div>
+                        </div>
+
+                        {/* ========================================================================= */}
+                        {/* STUDENT ACTIVITY INSIGHTS SECTION (MODULE 4)                              */}
+                        {/* ========================================================================= */}
+                        <div className={`p-5 rounded-3xl border flex flex-col gap-5 ${
+                          isDarkMode ? 'bg-[#071B15] border-[#1E4336]' : 'bg-white border-[#DCEBDD]'
+                        }`}>
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-gray-100 dark:border-gray-800">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <Activity className="w-4 h-4 text-emerald-600" />
+                                <h3 className="font-extrabold text-sm font-['Outfit'] text-[#172B22] dark:text-white">
+                                  Student Activity Insights
+                                </h3>
+                              </div>
+                              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                                Understand the student's sustainability participation and environmental contributions.
+                              </p>
+                            </div>
+                            <span className="self-start sm:self-center text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+                              Verified Analytics
+                            </span>
+                          </div>
+
+                          {!studentAnalytics || !studentAnalytics.hasData ? (
+                            <div className="py-8 text-center text-xs text-gray-400">
+                              <Activity className="w-8 h-8 text-gray-300 dark:text-gray-600 mx-auto mb-2" />
+                              <span className="font-bold text-gray-700 dark:text-gray-300 block">No Activities Submitted Yet</span>
+                              <p className="text-[11px] text-gray-500 mt-0.5">This student has not yet submitted sustainability activities for verification.</p>
+                            </div>
+                          ) : (
+                            <>
+                              {/* 2 Doughnut Charts Grid */}
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                {/* Doughnut Chart 1: Activity Category Distribution */}
+                                <div className={`p-4 rounded-2xl border flex flex-col justify-between ${
+                                  isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-[#F8FAF7] border-gray-200'
+                                }`}>
+                                  <div className="flex items-center justify-between mb-3">
+                                    <span className="font-bold text-xs text-[#172B22] dark:text-white">
+                                      Category Distribution
+                                    </span>
+                                    <select
+                                      value={catDistributionFilter}
+                                      onChange={(e) => setCatDistributionFilter(e.target.value)}
+                                      className="text-[10px] font-semibold px-2 py-1 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-[#071B15] cursor-pointer"
+                                    >
+                                      <option value="approved">Approved Activities</option>
+                                      <option value="all">All Submitted Activities</option>
+                                      <option value="pending">Pending Activities</option>
+                                      <option value="rejected">Rejected Activities</option>
+                                    </select>
+                                  </div>
+
+                                  {(() => {
+                                    const cats = studentAnalytics.categoryDistribution || [];
+                                    const totalForFilter = cats.reduce((sum, c) => {
+                                      const val = catDistributionFilter === 'approved' ? c.approvedCount :
+                                                  catDistributionFilter === 'pending' ? c.pendingCount :
+                                                  catDistributionFilter === 'rejected' ? c.rejectedCount : c.totalSubmitted;
+                                      return sum + val;
+                                    }, 0);
+
+                                    let currentDeg = 0;
+                                    const circumference = 2 * Math.PI * 36;
+                                    const slices = cats.map(c => {
+                                      const val = catDistributionFilter === 'approved' ? c.approvedCount :
+                                                  catDistributionFilter === 'pending' ? c.pendingCount :
+                                                  catDistributionFilter === 'rejected' ? c.rejectedCount : c.totalSubmitted;
+                                      const pct = totalForFilter > 0 ? (val / totalForFilter) * 100 : 0;
+                                      const deg = (pct / 100) * 360;
+                                      const start = currentDeg;
+                                      currentDeg += deg;
+                                      return {
+                                        ...c,
+                                        count: val,
+                                        percentage: Math.round(pct),
+                                        startDeg: start,
+                                        deg,
+                                      };
+                                    });
+
+                                    return (
+                                      <div className="flex flex-col sm:flex-row items-center gap-4">
+                                        {/* SVG Doughnut */}
+                                        <div className="relative w-32 h-32 shrink-0 flex items-center justify-center">
+                                          <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
+                                            <circle
+                                              cx="50"
+                                              cy="50"
+                                              r="36"
+                                              fill="transparent"
+                                              stroke={isDarkMode ? '#0E2D22' : '#E2E8F0'}
+                                              strokeWidth="12"
+                                            />
+                                            {totalForFilter > 0 && slices.map((s, idx) => {
+                                              if (s.count === 0) return null;
+                                              const strokeDasharray = `${(s.deg / 360) * circumference} ${circumference}`;
+                                              const strokeDashoffset = -((s.startDeg / 360) * circumference);
+                                              return (
+                                                <circle
+                                                  key={idx}
+                                                  cx="50"
+                                                  cy="50"
+                                                  r="36"
+                                                  fill="transparent"
+                                                  stroke={s.color}
+                                                  strokeWidth="12"
+                                                  strokeDasharray={strokeDasharray}
+                                                  strokeDashoffset={strokeDashoffset}
+                                                  className="transition-all duration-300"
+                                                />
+                                              );
+                                            })}
+                                          </svg>
+                                          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                                            <span className="text-xl font-black font-['Outfit']">{totalForFilter}</span>
+                                            <span className="text-[9px] uppercase tracking-wider text-gray-400 font-bold">{catDistributionFilter}</span>
+                                          </div>
+                                        </div>
+
+                                        {/* Legend List */}
+                                        <div className="space-y-1.5 flex-1 w-full text-xs">
+                                          {slices.map((c, idx) => (
+                                            <div key={idx} className="flex items-center justify-between text-[11px] py-0.5">
+                                              <div className="flex items-center gap-1.5 truncate">
+                                                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
+                                                <span className="text-gray-700 dark:text-gray-300 truncate">{c.category}</span>
+                                              </div>
+                                              <div className="flex items-center gap-2 shrink-0">
+                                                <span className="font-bold">{c.count}</span>
+                                                <span className="text-gray-400 text-[10px] w-7 text-right">{c.percentage}%</span>
+                                              </div>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    );
+                                  })()}
+                                </div>
+
+                                {/* Doughnut Chart 2: Most Performed Activities */}
+                                <div className={`p-4 rounded-2xl border flex flex-col justify-between ${
+                                  isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-[#F8FAF7] border-gray-200'
+                                }`}>
+                                  <div className="flex items-center justify-between mb-3">
+                                    <span className="font-bold text-xs text-[#172B22] dark:text-white">
+                                      Most Performed Activities
+                                    </span>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => setMostPerformedLimit('top5')}
+                                        className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer transition-colors ${
+                                          mostPerformedLimit === 'top5'
+                                            ? 'bg-emerald-600 text-white'
+                                            : 'text-gray-500 hover:text-black dark:hover:text-white'
+                                        }`}
+                                      >
+                                        Top 5
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setMostPerformedLimit('top10')}
+                                        className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer transition-colors ${
+                                          mostPerformedLimit === 'top10'
+                                            ? 'bg-emerald-600 text-white'
+                                            : 'text-gray-500 hover:text-black dark:hover:text-white'
+                                        }`}
+                                      >
+                                        Top 10
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  {(() => {
+                                    const actsList = mostPerformedLimit === 'top5'
+                                      ? studentAnalytics.mostPerformedActivities?.top5 || []
+                                      : studentAnalytics.mostPerformedActivities?.top10 || [];
+
+                                    const totalActs = actsList.reduce((sum, a) => sum + a.total, 0);
+                                    let currentDeg = 0;
+                                    const circumference = 2 * Math.PI * 36;
+                                    const slices = actsList.map(a => {
+                                      const deg = totalActs > 0 ? (a.total / totalActs) * 360 : 0;
+                                      const start = currentDeg;
+                                      currentDeg += deg;
+                                      return {
+                                        ...a,
+                                        startDeg: start,
+                                        deg,
+                                      };
+                                    });
+
+                                    return (
+                                      <div className="flex flex-col sm:flex-row items-center gap-4">
+                                        {/* SVG Doughnut */}
+                                        <div className="relative w-32 h-32 shrink-0 flex items-center justify-center">
+                                          <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
+                                            <circle
+                                              cx="50"
+                                              cy="50"
+                                              r="36"
+                                              fill="transparent"
+                                              stroke={isDarkMode ? '#0E2D22' : '#E2E8F0'}
+                                              strokeWidth="12"
+                                            />
+                                            {totalActs > 0 && slices.map((s, idx) => {
+                                              if (s.total === 0) return null;
+                                              const strokeDasharray = `${(s.deg / 360) * circumference} ${circumference}`;
+                                              const strokeDashoffset = -((s.startDeg / 360) * circumference);
+                                              return (
+                                                <circle
+                                                  key={idx}
+                                                  cx="50"
+                                                  cy="50"
+                                                  r="36"
+                                                  fill="transparent"
+                                                  stroke={s.color}
+                                                  strokeWidth="12"
+                                                  strokeDasharray={strokeDasharray}
+                                                  strokeDashoffset={strokeDashoffset}
+                                                  className="transition-all duration-300"
+                                                />
+                                              );
+                                            })}
+                                          </svg>
+                                          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                                            <span className="text-xl font-black font-['Outfit']">{totalActs}</span>
+                                            <span className="text-[9px] uppercase tracking-wider text-gray-400 font-bold">Total</span>
+                                          </div>
+                                        </div>
+
+                                        {/* Legend List */}
+                                        <div className="space-y-1 flex-1 w-full text-xs max-h-36 overflow-y-auto">
+                                          {slices.map((a, idx) => (
+                                            <div key={idx} className="flex items-center justify-between text-[11px] py-0.5">
+                                              <div className="flex items-center gap-1.5 truncate">
+                                                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: a.color }} />
+                                                <span className="text-gray-700 dark:text-gray-300 truncate">{a.name}</span>
+                                              </div>
+                                              <div className="flex items-center gap-2 shrink-0">
+                                                <span className="font-bold">{a.total}</span>
+                                                <span className="text-gray-400 text-[10px] w-7 text-right">{a.percentage}%</span>
+                                              </div>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    );
+                                  })()}
+                                </div>
+                              </div>
+
+                              {/* Activity Contribution Summary Cards (Section 11.3) */}
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                                <div className={`p-3 rounded-xl border ${isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-[#F8FAF7] border-gray-200'}`}>
+                                  <span className="text-gray-400 text-[10px] block">Most Active Category</span>
+                                  <span className="font-bold text-gray-800 dark:text-white truncate block mt-0.5">
+                                    {studentAnalytics.summary?.mostActiveCategory || 'N/A'}
+                                  </span>
+                                </div>
+
+                                <div className={`p-3 rounded-xl border ${isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-[#F8FAF7] border-gray-200'}`}>
+                                  <span className="text-gray-400 text-[10px] block">Most Performed Activity</span>
+                                  <span className="font-bold text-emerald-600 dark:text-emerald-400 truncate block mt-0.5">
+                                    {studentAnalytics.summary?.mostPerformedActivity || 'N/A'}
+                                  </span>
+                                </div>
+
+                                <div className={`p-3 rounded-xl border ${isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-[#F8FAF7] border-gray-200'}`}>
+                                  <span className="text-gray-400 text-[10px] block">Total Verified Points</span>
+                                  <span className="font-black text-emerald-600 dark:text-emerald-400 block mt-0.5">
+                                    {studentAnalytics.summary?.totalVerifiedEcoPoints || 0} pts
+                                  </span>
+                                </div>
+
+                                <div className={`p-3 rounded-xl border ${isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-[#F8FAF7] border-gray-200'}`}>
+                                  <span className="text-gray-400 text-[10px] block">Last Activity Date</span>
+                                  <span className="font-semibold text-gray-700 dark:text-gray-300 block mt-0.5">
+                                    {studentAnalytics.summary?.lastActivityDate ? new Date(studentAnalytics.summary.lastActivityDate).toLocaleDateString() : 'None'}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Activity Trend Over Time (Section 11.4) */}
+                              <div className={`p-4 rounded-2xl border ${isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-[#F8FAF7] border-gray-200'}`}>
+                                <div className="flex items-center justify-between mb-3">
+                                  <div className="flex items-center gap-1.5">
+                                    <TrendingUp className="w-3.5 h-3.5 text-emerald-600" />
+                                    <span className="font-bold text-xs">Activity Trend Over Time</span>
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setAnalyticsTrendPeriod('daily')}
+                                      className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                                        analyticsTrendPeriod === 'daily' ? 'bg-emerald-600 text-white' : 'text-gray-500 hover:text-black dark:hover:text-white'
+                                      }`}
+                                    >
+                                      Daily (14d)
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setAnalyticsTrendPeriod('monthly')}
+                                      className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                                        analyticsTrendPeriod === 'monthly' ? 'bg-emerald-600 text-white' : 'text-gray-500 hover:text-black dark:hover:text-white'
+                                      }`}
+                                    >
+                                      Monthly
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {(() => {
+                                  const trendData = analyticsTrendPeriod === 'daily'
+                                    ? studentAnalytics.trends?.daily || []
+                                    : studentAnalytics.trends?.monthly || [];
+
+                                  const maxVal = Math.max(...trendData.map(d => d.submitted), 5);
+
+                                  return (
+                                    <div className="h-28 flex items-end justify-between gap-1 pt-2">
+                                      {trendData.map((d, idx) => {
+                                        const subPct = Math.min(100, Math.max(8, Math.round((d.submitted / maxVal) * 100)));
+                                        const appPct = Math.min(100, Math.max(0, Math.round((d.approved / maxVal) * 100)));
+                                        return (
+                                          <div key={idx} className="flex-1 flex flex-col items-center gap-1 group relative">
+                                            <div className="w-full flex items-end justify-center gap-0.5 h-20">
+                                              <div
+                                                style={{ height: `${subPct}%` }}
+                                                className="w-2 sm:w-2.5 rounded-t bg-emerald-300 dark:bg-emerald-800"
+                                                title={`Submitted: ${d.submitted}`}
+                                              />
+                                              <div
+                                                style={{ height: `${appPct}%` }}
+                                                className="w-2 sm:w-2.5 rounded-t bg-emerald-600"
+                                                title={`Approved: ${d.approved}`}
+                                              />
+                                            </div>
+                                            <span className="text-[9px] text-gray-400 truncate max-w-[28px]">{d.label}</span>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  );
+                                })()}
+                                <div className="flex items-center justify-end gap-3 mt-2 text-[10px] text-gray-400">
+                                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded bg-emerald-300 dark:bg-emerald-800" /> Submitted</span>
+                                  <span className="flex items-center gap-1"><span className="w-2 h-2 rounded bg-emerald-600" /> Approved</span>
+                                </div>
+                              </div>
+                            </>
+                          )}
                         </div>
 
                         {/* Student Details Card */}

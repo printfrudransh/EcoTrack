@@ -119,3 +119,60 @@ export async function previewActivityPointsApi(params = {}) {
   });
   return res.json();
 }
+
+export async function fetchActivityPointRuleHistoryApi(ruleId) {
+  const res = await fetch(`${API_BASE}/rules/${ruleId}/history`, {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+  });
+  return res.json();
+}
+
+export async function validatePointsFormulaApi(payload) {
+  const res = await fetch(`${API_BASE}/validate-formula`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
+export async function fetchLeaderboardStudentsApi(params = {}) {
+  const query = new URLSearchParams();
+  if (params.period) query.set('period', params.period);
+  if (params.startDate) query.set('startDate', params.startDate);
+  if (params.endDate) query.set('endDate', params.endDate);
+  if (params.department && params.department !== 'All' && params.department !== 'All Departments') {
+    query.set('department', params.department);
+  }
+  if (params.category && params.category !== 'All' && params.category !== 'All Categories') {
+    query.set('category', params.category);
+  }
+  if (params.limit) query.set('limit', params.limit);
+
+  const res = await fetch(`${API_BASE}/leaderboard/students?${query.toString()}`, {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+  });
+  return res.json();
+}
+
+export async function fetchLeaderboardDepartmentsApi(params = {}) {
+  const query = new URLSearchParams();
+  if (params.period) query.set('period', params.period);
+
+  const res = await fetch(`${API_BASE}/leaderboard/departments?${query.toString()}`, {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+  });
+  return res.json();
+}
+
+export async function fetchLeaderboardCampaignsApi() {
+  const res = await fetch(`${API_BASE}/leaderboard/campaigns`, {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+  });
+  return res.json();
+}

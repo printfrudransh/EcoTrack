@@ -103,3 +103,11 @@ export async function updateUserDetailsApi(userId, payload) {
   });
   return res.json();
 }
+
+export async function fetchUserActivityAnalyticsApi(userId) {
+  const res = await fetch(`${API_BASE}/${userId}/activity-analytics`, {
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+  });
+  return res.json();
+}

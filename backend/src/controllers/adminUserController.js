@@ -587,3 +587,209 @@ export async function updateUserDetails(req, res) {
     connection.release();
   }
 }
+
+/**
+ * GET /api/admin/users/:id/activity-analytics
+ * Dedicated student activity analytics: 2 doughnut charts + contribution summary + time trends
+ */
+export async function getUserActivityAnalytics(req, res) {
+  try {
+    const userId = req.params.id;
+
+    // 1. Fetch all activities for this user
+    const [activities] = await pool.query(`
+      SELECT
+        activity_id,
+        category_name,
+        activity_name,
+        status,
+        quantity,
+        unit,
+        points_awarded,
+        activity_date,
+        created_at
+      FROM activities
+      WHERE user_id = ?
+      ORDER BY created_at DESC
+    `, [userId]);
+
+    // 2. Fetch verified eco points balance from ledger
+    const [ptsRow] = await pool.query(`
+      SELECT COALESCE(SUM(points_delta), 0) as balance
+      FROM points_transactions
+      WHERE user_id = ?
+    `, [userId]);
+    const verifiedPoints = Number(ptsRow[0]?.balance) || 0;
+
+    const totalSubmitted = activities.length;
+    const approvedActivities = activities.filter(a => a.status === 'Approved');
+    const pendingActivities = activities.filter(a => a.status === 'Pending' || a.status === 'Under Review');
+    const rejectedActivities = activities.filter(a => a.status === 'Rejected');
+
+    // 5 Standard Categories
+    const STANDARD_CATEGORIES = [
+      { name: 'Waste & Recycling', color: '#16A34A' },
+      { name: 'Tree Planting & Biodiversity', color: '#10B981' },
+      { name: 'Sustainable Transport', color: '#0284C7' },
+      { name: 'Energy & Water Conservation', color: '#F59E0B' },
+      { name: 'Community & Awareness', color: '#8B5CF6' },
+    ];
+
+    // Compute category breakdown across all, approved, pending, rejected
+    const categoryDistribution = STANDARD_CATEGORIES.map(cat => {
+      const allForCat = activities.filter(a => a.category_name === cat.name);
+      const approvedForCat = allForCat.filter(a => a.status === 'Approved');
+      const pendingForCat = allForCat.filter(a => a.status === 'Pending' || a.status === 'Under Review');
+      const rejectedForCat = allForCat.filter(a => a.status === 'Rejected');
+
+      return {
+        category: cat.name,
+        color: cat.color,
+        totalSubmitted: allForCat.length,
+        approvedCount: approvedForCat.length,
+        pendingCount: pendingForCat.length,
+        rejectedCount: rejectedForCat.length,
+        totalPercentage: totalSubmitted > 0 ? Math.round((allForCat.length / totalSubmitted) * 100) : 0,
+        approvedPercentage: approvedActivities.length > 0 ? Math.round((approvedForCat.length / approvedActivities.length) * 100) : 0,
+      };
+    });
+
+    // Compute most active category
+    let mostActiveCategory = 'N/A';
+    let maxCatCount = 0;
+    categoryDistribution.forEach(c => {
+      if (c.totalSubmitted > maxCatCount) {
+        maxCatCount = c.totalSubmitted;
+        mostActiveCategory = c.category;
+      }
+    });
+
+    // Compute most performed activities (individual activity types)
+    const activityTypeMap = {};
+    activities.forEach(a => {
+      const name = a.activity_name || 'Other Activity';
+      if (!activityTypeMap[name]) {
+        activityTypeMap[name] = {
+          name,
+          category: a.category_name,
+          total: 0,
+          approved: 0,
+          pending: 0,
+          rejected: 0,
+        };
+      }
+      activityTypeMap[name].total += 1;
+      if (a.status === 'Approved') activityTypeMap[name].approved += 1;
+      else if (a.status === 'Rejected') activityTypeMap[name].rejected += 1;
+      else activityTypeMap[name].pending += 1;
+    });
+
+    const sortedActivityTypes = Object.values(activityTypeMap).sort((a, b) => b.total - a.total);
+    let mostPerformedActivity = 'N/A';
+    if (sortedActivityTypes.length > 0) {
+      mostPerformedActivity = sortedActivityTypes[0].name;
+    }
+
+    // Top 5 / Top 10 breakdown with other grouping
+    const typeColors = ['#10B981', '#06B6D4', '#3B82F6', '#8B5CF6', '#F59E0B', '#EC4899', '#6366F1', '#14B8A6'];
+    const top5 = sortedActivityTypes.slice(0, 5).map((t, idx) => ({
+      ...t,
+      color: typeColors[idx % typeColors.length],
+      percentage: totalSubmitted > 0 ? Math.round((t.total / totalSubmitted) * 100) : 0,
+    }));
+    const top5Remaining = sortedActivityTypes.slice(5).reduce((sum, t) => sum + t.total, 0);
+    if (top5Remaining > 0) {
+      top5.push({
+        name: 'Other Activities',
+        category: 'Various',
+        total: top5Remaining,
+        approved: sortedActivityTypes.slice(5).reduce((sum, t) => sum + t.approved, 0),
+        pending: sortedActivityTypes.slice(5).reduce((sum, t) => sum + t.pending, 0),
+        rejected: sortedActivityTypes.slice(5).reduce((sum, t) => sum + t.rejected, 0),
+        color: '#9CA3AF',
+        percentage: totalSubmitted > 0 ? Math.round((top5Remaining / totalSubmitted) * 100) : 0,
+      });
+    }
+
+    const top10 = sortedActivityTypes.slice(0, 10).map((t, idx) => ({
+      ...t,
+      color: typeColors[idx % typeColors.length],
+      percentage: totalSubmitted > 0 ? Math.round((t.total / totalSubmitted) * 100) : 0,
+    }));
+    const top10Remaining = sortedActivityTypes.slice(10).reduce((sum, t) => sum + t.total, 0);
+    if (top10Remaining > 0) {
+      top10.push({
+        name: 'Other Activities',
+        category: 'Various',
+        total: top10Remaining,
+        approved: sortedActivityTypes.slice(10).reduce((sum, t) => sum + t.approved, 0),
+        pending: sortedActivityTypes.slice(10).reduce((sum, t) => sum + t.pending, 0),
+        rejected: sortedActivityTypes.slice(10).reduce((sum, t) => sum + t.rejected, 0),
+        color: '#9CA3AF',
+        percentage: totalSubmitted > 0 ? Math.round((top10Remaining / totalSubmitted) * 100) : 0,
+      });
+    }
+
+    // Monthly 12 months of current year
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const currentYear = new Date().getFullYear();
+    const monthlyTrends = months.map((m, idx) => {
+      const matchActs = activities.filter(a => {
+        const d = new Date(a.created_at);
+        return d.getFullYear() === currentYear && d.getMonth() === idx;
+      });
+      return {
+        label: m,
+        submitted: matchActs.length,
+        approved: matchActs.filter(a => a.status === 'Approved').length,
+      };
+    });
+
+    // Daily trends (last 14 days)
+    const dailyTrends = [];
+    for (let i = 13; i >= 0; i--) {
+      const targetDate = new Date();
+      targetDate.setDate(targetDate.getDate() - i);
+      const dateStr = targetDate.toISOString().slice(0, 10);
+      const label = targetDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      const matchActs = activities.filter(a => a.created_at && a.created_at.toString().slice(0, 10) === dateStr);
+      dailyTrends.push({
+        label,
+        date: dateStr,
+        submitted: matchActs.length,
+        approved: matchActs.filter(a => a.status === 'Approved').length,
+      });
+    }
+
+    // Last activity date
+    const lastActivityDate = activities.length > 0 ? activities[0].created_at : null;
+
+    return res.status(200).json({
+      success: true,
+      hasData: totalSubmitted > 0,
+      summary: {
+        totalSubmitted,
+        approvedCount: approvedActivities.length,
+        pendingCount: pendingActivities.length,
+        rejectedCount: rejectedActivities.length,
+        mostActiveCategory,
+        mostPerformedActivity,
+        totalVerifiedEcoPoints: verifiedPoints,
+        lastActivityDate,
+      },
+      categoryDistribution,
+      mostPerformedActivities: {
+        top5,
+        top10,
+        all: sortedActivityTypes,
+      },
+      trends: {
+        daily: dailyTrends,
+        monthly: monthlyTrends,
+      },
+    });
+  } catch (err) {
+    console.error('[Admin User Controller Error] getUserActivityAnalytics:', err);
+    return res.status(500).json({ success: false, error: 'Could not fetch student activity analytics.' });
+  }
+}

@@ -293,20 +293,58 @@ export async function initializeDatabase() {
         category_id VARCHAR(100) NOT NULL,
         category_name VARCHAR(255) NOT NULL,
         activity_name VARCHAR(255) NOT NULL,
-        reward_method ENUM('fixed', 'quantity_based') DEFAULT 'fixed',
+        reward_method ENUM('fixed', 'quantity_based', 'points_per_unit', 'tier_based', 'base_plus_quantity', 'custom_formula') DEFAULT 'fixed',
         fixed_points INT NOT NULL DEFAULT 20,
+        base_points INT NOT NULL DEFAULT 0,
         points_per_unit DECIMAL(10,2) DEFAULT 0.00,
+        formula_expression VARCHAR(500) DEFAULT NULL,
+        tier_ranges_json JSON DEFAULT NULL,
         unit VARCHAR(50) DEFAULT NULL,
         maximum_points INT NOT NULL DEFAULT 100,
         minimum_quantity DECIMAL(10,2) DEFAULT 0.00,
         daily_limit INT DEFAULT NULL,
         weekly_limit INT DEFAULT NULL,
+        monthly_limit INT DEFAULT NULL,
         is_enabled TINYINT(1) DEFAULT 1,
         current_version INT DEFAULT 1,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         updated_by INT DEFAULT NULL,
         UNIQUE KEY unique_category_activity (category_id, activity_name)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // Ensure columns exist if table was created previously
+    try {
+      await connection.query(`ALTER TABLE activity_point_rules MODIFY COLUMN reward_method ENUM('fixed', 'quantity_based', 'points_per_unit', 'tier_based', 'base_plus_quantity', 'custom_formula') DEFAULT 'fixed'`);
+      const [cols] = await connection.query(`SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='ecotrack_db' AND TABLE_NAME='activity_point_rules'`);
+      const colNames = cols.map(c => c.COLUMN_NAME);
+      if (!colNames.includes('base_points')) {
+        await connection.query(`ALTER TABLE activity_point_rules ADD COLUMN base_points INT NOT NULL DEFAULT 0 AFTER fixed_points`);
+      }
+      if (!colNames.includes('formula_expression')) {
+        await connection.query(`ALTER TABLE activity_point_rules ADD COLUMN formula_expression VARCHAR(500) DEFAULT NULL AFTER points_per_unit`);
+      }
+      if (!colNames.includes('tier_ranges_json')) {
+        await connection.query(`ALTER TABLE activity_point_rules ADD COLUMN tier_ranges_json JSON DEFAULT NULL AFTER formula_expression`);
+      }
+      if (!colNames.includes('monthly_limit')) {
+        await connection.query(`ALTER TABLE activity_point_rules ADD COLUMN monthly_limit INT DEFAULT NULL AFTER weekly_limit`);
+      }
+    } catch (e) {
+      console.log('[MySQL] activity_point_rules column check:', e.message);
+    }
+
+    // 12b. Activity Point Rule Tiers Table
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS activity_point_rule_tiers (
+        tier_id INT AUTO_INCREMENT PRIMARY KEY,
+        rule_id INT NOT NULL,
+        min_quantity DECIMAL(10,2) NOT NULL,
+        max_quantity DECIMAL(10,2) DEFAULT NULL,
+        reward_points INT NOT NULL,
+        INDEX idx_aprt_rule (rule_id),
+        FOREIGN KEY (rule_id) REFERENCES activity_point_rules(rule_id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
