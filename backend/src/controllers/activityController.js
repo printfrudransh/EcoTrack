@@ -83,7 +83,10 @@ export async function submitActivity(req, res) {
       date,
       location,
       campaignId,
+      baselineTransportMode,
     } = req.body;
+
+    const baselineMode = (baselineTransportMode || req.body.baseline_transport_mode || '').trim() || null;
 
     // 1. Validate Category
     const categoryConfig = VALID_CATEGORIES[categoryId];
@@ -166,8 +169,8 @@ export async function submitActivity(req, res) {
       `INSERT INTO activities (
         user_id, category_id, category_name, activity_name, statement,
         quantity, unit, activity_date, location, campaign_id,
-        photo_url, status, points_awarded
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', 0)`,
+        photo_url, status, points_awarded, baseline_transport_mode
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', 0, ?)`,
       [
         userId,
         categoryId,
@@ -180,6 +183,7 @@ export async function submitActivity(req, res) {
         location ? location.trim() : 'College Campus',
         campaignId || null,
         photoUrl,
+        baselineMode,
       ]
     );
 
@@ -203,6 +207,7 @@ export async function submitActivity(req, res) {
       success: true,
       message: 'Activity recorded successfully and queued for review.',
       activity: rows[0],
+      activityId: rows[0]?.activity_id,
     });
   } catch (err) {
     await connection.rollback();
@@ -317,7 +322,8 @@ export async function getStudentDashboardSummary(req, res) {
         COALESCE(SUM(CASE WHEN impact_type = 'trees_planted' THEN impact_quantity ELSE 0 END), 0) AS verifiedTreesPlanted,
         COALESCE(SUM(CASE WHEN impact_type = 'water_conserved' THEN impact_quantity ELSE 0 END), 0) AS verifiedWaterConservedL,
         COALESCE(SUM(CASE WHEN impact_type = 'electricity_saved' THEN impact_quantity ELSE 0 END), 0) AS verifiedEnergySavedKWh,
-        COALESCE(SUM(CASE WHEN impact_type = 'co2_avoided' THEN impact_quantity ELSE 0 END), 0) AS estimatedCO2AvoidedKg
+        COALESCE(SUM(CASE WHEN impact_type = 'co2_avoided' THEN impact_quantity ELSE 0 END), 0) AS estimatedCO2AvoidedKg,
+        COALESCE(SUM(CASE WHEN impact_type = 'distance_travelled' THEN impact_quantity ELSE 0 END), 0) AS totalDistanceTravelledKm
       FROM environmental_impacts
       WHERE student_id = ?
     `, [userId]);
@@ -343,6 +349,7 @@ export async function getStudentDashboardSummary(req, res) {
         verifiedTreesPlanted: Math.round(Number(imp.verifiedTreesPlanted)),
         verifiedWaterConservedL: Math.round(Number(imp.verifiedWaterConservedL) * 10) / 10,
         verifiedEnergySavedKWh: Math.round(Number(imp.verifiedEnergySavedKWh) * 100) / 100,
+        totalDistanceTravelledKm: Math.round(Number(imp.totalDistanceTravelledKm || 0) * 10) / 10,
       },
     });
   } catch (err) {

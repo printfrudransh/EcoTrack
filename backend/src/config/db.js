@@ -105,6 +105,9 @@ export async function initializeDatabase() {
     if (!actColNames.includes('correction_instructions')) {
       await connection.query(`ALTER TABLE activities ADD COLUMN correction_instructions TEXT DEFAULT NULL`);
     }
+    if (!actColNames.includes('baseline_transport_mode')) {
+      await connection.query(`ALTER TABLE activities ADD COLUMN baseline_transport_mode VARCHAR(100) DEFAULT NULL`);
+    }
     // Update activities.status enum to include Flagged and Correction Requested
     await connection.query(`ALTER TABLE activities MODIFY COLUMN status ENUM('Pending', 'Under Review', 'Approved', 'Rejected', 'Flagged', 'Correction Requested') DEFAULT 'Pending'`);
 
@@ -552,7 +555,7 @@ export async function initializeDatabase() {
         impact_id INT AUTO_INCREMENT PRIMARY KEY,
         student_id INT NOT NULL,
         activity_id INT NOT NULL,
-        impact_type ENUM('co2_avoided', 'electricity_saved', 'water_conserved', 'waste_recycled', 'trees_planted') NOT NULL,
+        impact_type ENUM('co2_avoided', 'electricity_saved', 'water_conserved', 'waste_recycled', 'trees_planted', 'distance_travelled') NOT NULL,
         waste_type VARCHAR(50) DEFAULT NULL,
         impact_quantity DECIMAL(12, 4) NOT NULL,
         impact_unit VARCHAR(50) NOT NULL,
@@ -572,6 +575,10 @@ export async function initializeDatabase() {
         operating_hours DECIMAL(10, 2) DEFAULT NULL,
         assumptions TEXT DEFAULT NULL,
         verification_status ENUM('Verified', 'Estimated', 'Unquantifiable') DEFAULT 'Verified',
+        transport_method VARCHAR(100) DEFAULT NULL,
+        baseline_transport_mode VARCHAR(100) DEFAULT NULL,
+        distance_km DECIMAL(10, 2) DEFAULT NULL,
+        emission_factor_g_per_km DECIMAL(10, 2) DEFAULT NULL,
         calculated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -584,6 +591,23 @@ export async function initializeDatabase() {
         FOREIGN KEY (activity_id) REFERENCES activities(activity_id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
+
+    // Column migrations for environmental_impacts table
+    const [eiCols] = await connection.query(`SHOW COLUMNS FROM environmental_impacts`);
+    const eiColNames = eiCols.map((c) => c.Field);
+    if (!eiColNames.includes('transport_method')) {
+      await connection.query(`ALTER TABLE environmental_impacts ADD COLUMN transport_method VARCHAR(100) DEFAULT NULL`);
+    }
+    if (!eiColNames.includes('baseline_transport_mode')) {
+      await connection.query(`ALTER TABLE environmental_impacts ADD COLUMN baseline_transport_mode VARCHAR(100) DEFAULT NULL`);
+    }
+    if (!eiColNames.includes('distance_km')) {
+      await connection.query(`ALTER TABLE environmental_impacts ADD COLUMN distance_km DECIMAL(10, 2) DEFAULT NULL`);
+    }
+    if (!eiColNames.includes('emission_factor_g_per_km')) {
+      await connection.query(`ALTER TABLE environmental_impacts ADD COLUMN emission_factor_g_per_km DECIMAL(10, 2) DEFAULT NULL`);
+    }
+    await connection.query(`ALTER TABLE environmental_impacts MODIFY COLUMN impact_type ENUM('co2_avoided', 'electricity_saved', 'water_conserved', 'waste_recycled', 'trees_planted', 'distance_travelled') NOT NULL`);
 
     // Seed default official factors if table is empty
     const [factorCount] = await connection.query(`SELECT COUNT(*) as count FROM environmental_factors`);
@@ -599,6 +623,25 @@ export async function initializeDatabase() {
         ('MOEFCC_TREE_AFFORESTATION', 'National Afforestation Protocol Direct Verified Count', 'trees', 1.0000, 'trees', '2025-26', 'NAP Guidelines', 'Ministry of Environment, Forest and Climate Change (MoEFCC), Government of India', 'https://moef.gov.in/', 'Verified physical count of native saplings planted and monitored on campus. Carbon sequestration accounted separately.')
       `);
       console.log('[MySQL] Seeded environmental_factors table with official Indian standards.');
+    }
+
+    // Seed transport baseline emission factors
+    const defaultTransportFactors = [
+      ['TRANSPORT_BASELINE_PETROL_CAR', 'Petrol Car Baseline Emission Factor', 'transport', 120.0000, 'g CO2/km', '2025-26', 'Approximate Baseline v1.0', 'Transport Emission Estimation Framework', 'https://beeindia.gov.in/', 'Estimated baseline emissions: Petrol car ~120 g CO2 per passenger-km. Estimated CO2 avoided (kg) = Distance (km) × 120 / 1000.'],
+      ['TRANSPORT_BASELINE_PETROL_2W', 'Petrol Two-Wheeler Baseline Emission Factor', 'transport', 40.0000, 'g CO2/km', '2025-26', 'Approximate Baseline v1.0', 'Transport Emission Estimation Framework', 'https://beeindia.gov.in/', 'Estimated baseline emissions: Petrol two-wheeler ~40 g CO2 per km. Estimated CO2 avoided (kg) = Distance (km) × 40 / 1000.'],
+      ['TRANSPORT_BASELINE_WALKING', 'Walking Direct Operational Emission Factor', 'transport', 0.0000, 'g CO2/km', '2025-26', 'Zero Emission Standard', 'Active Mobility Baseline', 'https://moef.gov.in/', 'Zero direct operational CO2 emissions for non-motorized pedestrian travel.'],
+      ['TRANSPORT_BASELINE_CYCLING', 'Cycling Direct Operational Emission Factor', 'transport', 0.0000, 'g CO2/km', '2025-26', 'Zero Emission Standard', 'Active Mobility Baseline', 'https://moef.gov.in/', 'Zero direct operational CO2 emissions for non-motorized bicycle travel.']
+    ];
+    for (const tf of defaultTransportFactors) {
+      await connection.query(`
+        INSERT INTO environmental_factors
+        (factor_key, factor_name, category, numerical_value, unit, financial_year, version, authority, source_url, methodology_description)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+          numerical_value = VALUES(numerical_value),
+          methodology_description = VALUES(methodology_description),
+          updated_at = CURRENT_TIMESTAMP
+      `, tf);
     }
 
     connection.release();

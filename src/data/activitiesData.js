@@ -212,7 +212,7 @@ export function calculateActivitiesCO2(activitiesList = []) {
     const actName = (act.activityName || act.activity_name || '').toLowerCase();
     const unit = (act.unit || '').toLowerCase();
 
-    // Only electricity-related savings produce grid CO2 offset
+    // Electricity-related savings produce grid CO2 offset per CEA standard
     if (cat.includes('energy') || cat.includes('water')) {
       if (unit.includes('kwh')) {
         totalCO2 += qtyNum * CEA_GRID_EMISSION_FACTOR;
@@ -220,6 +220,26 @@ export function calculateActivitiesCO2(activitiesList = []) {
         // Engineering estimate: 100W * hours / 1000 * 0.675
         const kwh = (100 * (qtyNum || 2)) / 1000;
         totalCO2 += kwh * CEA_GRID_EMISSION_FACTOR;
+      }
+    }
+
+    // Sustainable transport approximate baseline displacement
+    if (cat.includes('transport')) {
+      const statement = (act.statement || '').toLowerCase();
+      const baselineMode = (act.baseline_transport_mode || act.baselineTransportMode || '').toLowerCase();
+      let factorGPerKm = 0;
+
+      if (baselineMode.includes('car') || (!baselineMode && (statement.includes('petrol car') || statement.includes('car') || statement.includes('automobile')))) {
+        factorGPerKm = 120; // 120 g CO2/km
+      } else if (baselineMode.includes('two-wheeler') || baselineMode.includes('2w') || baselineMode.includes('scooter') || (!baselineMode && (statement.includes('two-wheeler') || statement.includes('motorbike') || statement.includes('scooter') || statement.includes('motorcycle')))) {
+        factorGPerKm = 40; // 40 g CO2/km
+      }
+
+      // Valid only for active modes (Cycling / Walking) with replaced vehicle baseline
+      if (factorGPerKm > 0 && (actName.includes('cycle') || actName.includes('walk') || statement.includes('cycle') || statement.includes('walk'))) {
+        let distanceKm = qtyNum;
+        if (unit.includes('mile')) distanceKm = qtyNum * 1.60934;
+        totalCO2 += (distanceKm * factorGPerKm) / 1000;
       }
     }
   });

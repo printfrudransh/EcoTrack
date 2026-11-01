@@ -20,6 +20,7 @@ import {
   X,
   FileText,
   TrendingUp,
+  Bike,
 } from 'lucide-react';
 import {
   fetchStudentImpactSummaryApi,
@@ -162,9 +163,22 @@ export default function ImpactPlaceholder({ user, isDarkMode = false, onNavigate
         color: 'text-[#7E22CE]',
         bg: 'bg-[#F2EDFC]',
         border: 'border-[#DDD2F9]',
-        standardLabel: 'CEA Grid Factor (0.675 kg/kWh)',
-        authority: 'Central Electricity Authority, Ministry of Power',
+        standardLabel: 'Electricity & Transport Baselines',
+        authority: 'CEA & Transport Emission Framework',
         infoKey: 'CEA_GRID_ELECTRICITY_2025_26',
+      },
+      {
+        id: 'transport',
+        title: 'Verified Sustainable Distance',
+        value: Number(data.totalDistanceTravelledKm || 0).toLocaleString('en-IN', { maximumFractionDigits: 1 }),
+        unit: 'km travelled',
+        icon: Bike,
+        color: 'text-[#0284C7]',
+        bg: 'bg-[#E9F4FE]',
+        border: 'border-[#C3E1FA]',
+        standardLabel: 'Approximate Baseline v1.0',
+        authority: 'Transport Emission Framework',
+        infoKey: 'TRANSPORT_BASELINE_PETROL_CAR',
       },
       {
         id: 'activities',
@@ -222,6 +236,10 @@ export default function ImpactPlaceholder({ user, isDarkMode = false, onNavigate
       operatingHours: item.operating_hours,
       assumptions: item.assumptions,
       verificationStatus: item.verification_status,
+      transportMethod: item.transport_method,
+      baselineTransportMode: item.baseline_transport_mode || item.logged_baseline_transport,
+      distanceKm: item.distance_km,
+      emissionFactorGPerKm: item.emission_factor_g_per_km,
       calculatedAt: item.calculated_at,
     });
   };
@@ -500,7 +518,7 @@ export default function ImpactPlaceholder({ user, isDarkMode = false, onNavigate
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-8">
           {/* Left Column: Waste Stream Segregation Breakdown */}
           <div
-            className={`lg:col-span-6 rounded-3xl border p-6 shadow-xs flex flex-col justify-between ${
+            className={`lg:col-span-4 rounded-3xl border p-6 shadow-xs flex flex-col justify-between ${
               isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
             }`}
           >
@@ -556,9 +574,83 @@ export default function ImpactPlaceholder({ user, isDarkMode = false, onNavigate
             </div>
           </div>
 
-          {/* Right Column: Category Distribution & Sustainable Transport Note */}
+          {/* Middle Column: Sustainable Transport & Commute Impact */}
           <div
-            className={`lg:col-span-6 rounded-3xl border p-6 shadow-xs flex flex-col justify-between ${
+            className={`lg:col-span-4 rounded-3xl border p-6 shadow-xs flex flex-col justify-between ${
+              isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
+            }`}
+          >
+            <div>
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <h3 className={`text-base font-bold font-['Outfit'] ${isDarkMode ? 'text-white' : 'text-[#0F392B]'}`}>
+                    Sustainable Transport & Commute
+                  </h3>
+                  <span className="text-xs text-gray-400">
+                    Verified non-motorized journeys & baseline displacement
+                  </span>
+                </div>
+                <span className="text-xs font-bold text-[#0284C7] bg-[#E9F4FE] dark:bg-[#0C2B3E] px-2.5 py-1 rounded-lg">
+                  {impactData.totalDistanceTravelledKm || 0} km Total
+                </span>
+              </div>
+
+              {(!impactData.transportBreakdown || impactData.transportBreakdown.length === 0) ? (
+                <div className="py-8 text-center text-xs text-gray-400">
+                  No verified sustainable transport activities logged yet.
+                </div>
+              ) : (
+                <div className="space-y-3 mt-4">
+                  {impactData.transportBreakdown.map((t, idx) => (
+                    <div key={idx} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className={`font-semibold ${isDarkMode ? 'text-gray-200' : 'text-gray-700'}`}>
+                          {t.method}
+                        </span>
+                        <span className="font-bold text-gray-400">
+                          {t.distanceKm} km &bull; {t.tripsCount} trip{t.tripsCount !== 1 ? 's' : ''}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-gray-400">
+                        <span>Displacement impact:</span>
+                        <span className="font-semibold text-purple-600 dark:text-purple-400">
+                          {t.co2AvoidedKg > 0 ? `~${t.co2AvoidedKg} kg CO₂ avoided` : 'Distance recorded'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* How is this calculated? Transparency Info Box */}
+            <div
+              className={`mt-4 p-3 rounded-2xl border text-[11px] leading-relaxed ${
+                isDarkMode
+                  ? 'bg-[#153A2A]/40 border-[#235841] text-emerald-300'
+                  : 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 font-bold mb-0.5">
+                <Info className="w-3.5 h-3.5 flex-shrink-0" />
+                <span>How is this calculated?</span>
+              </div>
+              <p className="text-[10px] leading-relaxed">
+                Estimated CO₂ avoided is calculated by comparing your sustainable journey with the emissions of an alternative petrol vehicle journey. The result uses an approximate emission factor and should be treated as an estimate, not an exact measurement.
+              </p>
+              <div className="mt-1 pt-1 border-t border-emerald-200/50 dark:border-emerald-800/50 flex flex-wrap gap-2 text-[9px] font-semibold">
+                <span>Petrol Car: ~120 g/km</span>
+                <span>&bull;</span>
+                <span>Petrol 2-Wheeler: ~40 g/km</span>
+                <span>&bull;</span>
+                <span>Cycling/Walking: 0 g/km</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Column: Category Distribution */}
+          <div
+            className={`lg:col-span-4 rounded-3xl border p-6 shadow-xs flex flex-col justify-between ${
               isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
             }`}
           >
@@ -604,21 +696,8 @@ export default function ImpactPlaceholder({ user, isDarkMode = false, onNavigate
               </div>
             </div>
 
-            {/* Note on Sustainable Transport & Integrity */}
-            <div
-              className={`mt-4 p-3 rounded-2xl border text-[11px] leading-relaxed ${
-                isDarkMode
-                  ? 'bg-[#153A2A]/40 border-[#235841] text-emerald-300'
-                  : 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
-              }`}
-            >
-              <div className="flex items-center gap-1.5 font-bold mb-0.5">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Scientific Transport Standards Compliance</span>
-              </div>
-              <span>
-                Cycled and pedestrian commutes are logged in kilometres. In accordance with Ministry of Power directives, CO₂ emission reductions are not automatically generated for transport without a certified passenger vehicle baseline.
-              </span>
+            <div className={`mt-5 pt-4 border-t text-[11px] text-gray-400 ${isDarkMode ? 'border-[#1B4335]' : 'border-gray-100'}`}>
+              Institutional multi-track tracking ensures verified participation across all green action pillars.
             </div>
           </div>
         </div>
@@ -881,10 +960,24 @@ export default function ImpactPlaceholder({ user, isDarkMode = false, onNavigate
                     </div>
                   )}
 
+                  {selectedCalcModal.transportMethod && (
+                    <div className="pt-2 border-t border-gray-200/40 dark:border-gray-800">
+                      <span className="text-gray-400 block text-[10px]">Sustainable Transport Journey</span>
+                      <span className="text-[11px] font-semibold block">
+                        Method: {selectedCalcModal.transportMethod} &bull; Distance: {selectedCalcModal.distanceKm || selectedCalcModal.impactQuantity} km
+                      </span>
+                      {selectedCalcModal.baselineTransportMode && (
+                        <span className="text-[10px] text-sky-600 dark:text-sky-400 block mt-0.5">
+                          Alternative Vehicle Baseline: {selectedCalcModal.baselineTransportMode} ({selectedCalcModal.emissionFactorGPerKm || selectedCalcModal.factor || 120} g CO₂/km)
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {selectedCalcModal.assumptions && (
                     <div className="pt-2 border-t border-gray-200/40 dark:border-gray-800">
                       <span className="text-gray-400 block text-[10px]">Assumptions & Methodology</span>
-                      <span className="text-[11px] text-gray-300 dark:text-gray-400">
+                      <span className="text-[11px] text-gray-300 dark:text-gray-400 leading-relaxed block">
                         {selectedCalcModal.assumptions}
                       </span>
                     </div>

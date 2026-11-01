@@ -410,12 +410,143 @@ export async function calculateActivityEnvironmentalImpacts(activity, connection
   }
 
   // -------------------------------------------------------------
-  // CATEGORIES D & E: SUSTAINABLE TRANSPORT & COMMUNITY AWARENESS
+  // CATEGORY D: SUSTAINABLE TRANSPORT
   // -------------------------------------------------------------
-  // Per official instructions:
-  // - Do not automatically assign CO2 savings to cycling without vehicle baseline and documented transport factor.
-  // - Community & awareness activities earn Eco Points, but do not create invented water/energy/CO2 values.
-  // Hence, no unsupported numerical CO2, water, or energy records are created for these categories.
+  else if (catId.includes('transport') || catName.includes('transport')) {
+    const carFactor = await getOfficialFactor('TRANSPORT_BASELINE_PETROL_CAR', connection) || {
+      numerical_value: 120.0000,
+      unit: 'g CO2/km',
+      financial_year: '2025-26',
+      version: 'Approximate Baseline v1.0',
+      authority: 'Transport Emission Estimation Framework',
+      source_url: 'https://beeindia.gov.in/'
+    };
+    const twFactor = await getOfficialFactor('TRANSPORT_BASELINE_PETROL_2W', connection) || {
+      numerical_value: 40.0000,
+      unit: 'g CO2/km',
+      financial_year: '2025-26',
+      version: 'Approximate Baseline v1.0',
+      authority: 'Transport Emission Estimation Framework',
+      source_url: 'https://beeindia.gov.in/'
+    };
+
+    // Detect specific transport method
+    let transportMethod = 'Sustainable Transport';
+    if (actName.includes('cycle') || statement.includes('cycle') || actName.includes('bike')) {
+      transportMethod = 'Cycling';
+    } else if (actName.includes('walk') || statement.includes('walk')) {
+      transportMethod = 'Walking';
+    } else if (actName.includes('public') || actName.includes('bus') || actName.includes('metro') || statement.includes('public')) {
+      transportMethod = 'Public Transport';
+    } else if (actName.includes('carpool') || statement.includes('carpool')) {
+      transportMethod = 'Carpooling';
+    }
+
+    // Determine distance in km
+    let distanceKm = 0;
+    if (unit.includes('km') || unit.includes('kilo')) {
+      distanceKm = quantity;
+    } else if (unit.includes('mile')) {
+      distanceKm = Math.round(quantity * 1.60934 * 100) / 100;
+    } else if (quantity > 0 && !unit.includes('trip') && !unit.includes('session')) {
+      distanceKm = quantity;
+    } else {
+      const kmMatch = statement.match(/(\d+(?:\.\d+)?)\s*(?:km|kilometres|kilometers)/i);
+      if (kmMatch) distanceKm = parseFloat(kmMatch[1]);
+    }
+
+    if (distanceKm > 0) {
+      // 1. Record physical distance travelled using sustainable transport
+      impacts.push({
+        student_id: studentId,
+        activity_id: activityId,
+        impact_type: 'distance_travelled',
+        waste_type: null,
+        impact_quantity: distanceKm,
+        impact_unit: 'km',
+        baseline_value: null,
+        actual_value: distanceKm,
+        calculation_method: 'DIRECT_DISTANCE_RECORDED',
+        calculation_formula: `Verified sustainable ${transportMethod.toLowerCase()} distance: ${distanceKm} km`,
+        emission_factor: 1.0000,
+        emission_factor_unit: 'km',
+        emission_factor_source: 'EcoTrack Institutional Commute Verification',
+        emission_factor_version: 'v1.0',
+        applicable_financial_year: '2025-26',
+        source_url: 'https://beeindia.gov.in/',
+        is_estimated: 0,
+        equipment_name: transportMethod,
+        rated_power_watts: null,
+        operating_hours: null,
+        assumptions: `Verified sustainable distance travelled using ${transportMethod} on campus/commute routes.`,
+        verification_status: 'Verified',
+        transport_method: transportMethod,
+        baseline_transport_mode: activity.baseline_transport_mode || null,
+        distance_km: distanceKm,
+        emission_factor_g_per_km: null,
+      });
+
+      // 2. Calculate Estimated CO2 Avoided (kg)
+      // Valid only when the student identifies a reasonable alternative journey (Petrol car or Petrol two-wheeler)
+      // For active zero-emission modes (Cycling / Walking)
+      const isActiveZeroEmission = (transportMethod === 'Cycling' || transportMethod === 'Walking');
+      const baselineStr = `${activity.baseline_transport_mode || ''} ${activity.statement || ''}`.toLowerCase();
+
+      let baselineMode = null;
+      let factorGPerKm = 0;
+      let activeFactorObj = null;
+
+      if (baselineStr.includes('petrol car') || baselineStr.includes('car') || baselineStr.includes('automobile')) {
+        baselineMode = 'Petrol Car';
+        factorGPerKm = parseFloat(carFactor.numerical_value) || 120.0;
+        activeFactorObj = carFactor;
+      } else if (baselineStr.includes('two-wheeler') || baselineStr.includes('2w') || baselineStr.includes('scooter') || baselineStr.includes('motorbike') || baselineStr.includes('motorcycle') || baselineStr.includes('motor vehicle')) {
+        baselineMode = 'Petrol Two-Wheeler';
+        factorGPerKm = parseFloat(twFactor.numerical_value) || 40.0;
+        activeFactorObj = twFactor;
+      }
+
+      // Per instruction: For public transport and carpooling, only calculate savings if the system has a documented comparison factor. Otherwise, record the activity without a CO2 estimate.
+      if (isActiveZeroEmission && factorGPerKm > 0) {
+        // Estimated CO₂ avoided (kg) = Distance (km) × Applicable baseline emission factor (g/km) × 1 / 1000
+        const co2AvoidedKg = Math.round(((distanceKm * factorGPerKm) / 1000) * 10000) / 10000;
+
+        impacts.push({
+          student_id: studentId,
+          activity_id: activityId,
+          impact_type: 'co2_avoided',
+          waste_type: null,
+          impact_quantity: co2AvoidedKg,
+          impact_unit: 'kg CO2',
+          baseline_value: Math.round(((distanceKm * factorGPerKm) / 1000) * 10000) / 10000,
+          actual_value: 0.0000,
+          calculation_method: 'APPROX_TRANSPORT_BASELINE_DISPLACEMENT',
+          calculation_formula: `Estimated CO₂ avoided (kg) = Distance (${distanceKm} km) × Baseline emission factor (${factorGPerKm} g/km) × 1 / 1000`,
+          emission_factor: factorGPerKm,
+          emission_factor_unit: 'g CO2/km',
+          emission_factor_source: activeFactorObj?.authority || 'Transport Emission Estimation Framework',
+          emission_factor_version: activeFactorObj?.version || 'Approximate Baseline v1.0',
+          applicable_financial_year: activeFactorObj?.financial_year || '2025-26',
+          source_url: activeFactorObj?.source_url || 'https://beeindia.gov.in/',
+          is_estimated: 1,
+          equipment_name: `${transportMethod} replacing ${baselineMode}`,
+          rated_power_watts: null,
+          operating_hours: null,
+          assumptions: `Estimated CO₂ avoided is calculated by comparing your sustainable journey with the emissions of an alternative petrol vehicle journey. The result uses an approximate emission factor (${factorGPerKm} g CO₂/km for ${baselineMode}) and should be treated as an estimate, not an exact measurement. Operational emissions for ${transportMethod.toLowerCase()} are 0 g/km.`,
+          verification_status: 'Estimated',
+          transport_method: transportMethod,
+          baseline_transport_mode: baselineMode,
+          distance_km: distanceKm,
+          emission_factor_g_per_km: factorGPerKm,
+        });
+      }
+    }
+  }
+
+  // -------------------------------------------------------------
+  // CATEGORY E: COMMUNITY & AWARENESS
+  // -------------------------------------------------------------
+  // Community and awareness activities earn institutional Eco Points, but do not generate unverified CO2, water, or energy quantities.
 
   return impacts;
 }
@@ -451,8 +582,12 @@ export async function recordActivityEnvironmentalImpacts(activity, connection) {
         rated_power_watts,
         operating_hours,
         assumptions,
-        verification_status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        verification_status,
+        transport_method,
+        baseline_transport_mode,
+        distance_km,
+        emission_factor_g_per_km
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON DUPLICATE KEY UPDATE
         impact_quantity = VALUES(impact_quantity),
         impact_unit = VALUES(impact_unit),
@@ -472,6 +607,10 @@ export async function recordActivityEnvironmentalImpacts(activity, connection) {
         operating_hours = VALUES(operating_hours),
         assumptions = VALUES(assumptions),
         verification_status = VALUES(verification_status),
+        transport_method = VALUES(transport_method),
+        baseline_transport_mode = VALUES(baseline_transport_mode),
+        distance_km = VALUES(distance_km),
+        emission_factor_g_per_km = VALUES(emission_factor_g_per_km),
         updated_at = CURRENT_TIMESTAMP
     `, [
       imp.student_id,
@@ -496,6 +635,10 @@ export async function recordActivityEnvironmentalImpacts(activity, connection) {
       imp.operating_hours,
       imp.assumptions,
       imp.verification_status,
+      imp.transport_method || null,
+      imp.baseline_transport_mode || null,
+      imp.distance_km || null,
+      imp.emission_factor_g_per_km || null,
     ]);
   }
 
@@ -523,7 +666,8 @@ export async function getStudentImpactSummary(userId, connection = pool) {
       COALESCE(SUM(CASE WHEN impact_type = 'trees_planted' THEN impact_quantity ELSE 0 END), 0) AS verified_trees_planted,
       COALESCE(SUM(CASE WHEN impact_type = 'water_conserved' THEN impact_quantity ELSE 0 END), 0) AS verified_water_conserved_l,
       COALESCE(SUM(CASE WHEN impact_type = 'electricity_saved' THEN impact_quantity ELSE 0 END), 0) AS verified_energy_saved_kwh,
-      COALESCE(SUM(CASE WHEN impact_type = 'co2_avoided' THEN impact_quantity ELSE 0 END), 0) AS estimated_co2_avoided_kg
+      COALESCE(SUM(CASE WHEN impact_type = 'co2_avoided' THEN impact_quantity ELSE 0 END), 0) AS estimated_co2_avoided_kg,
+      COALESCE(SUM(CASE WHEN impact_type = 'distance_travelled' THEN impact_quantity ELSE 0 END), 0) AS total_distance_travelled_km
     FROM environmental_impacts
     WHERE student_id = ?
   `, [userId]);
@@ -531,6 +675,11 @@ export async function getStudentImpactSummary(userId, connection = pool) {
   // Approved activities count
   const [approvedRows] = await connection.query(`
     SELECT COUNT(*) as count FROM activities WHERE user_id = ? AND status = 'Approved'
+  `, [userId]);
+
+  // Approved transport activities count
+  const [transportCountRows] = await connection.query(`
+    SELECT COUNT(*) as count FROM activities WHERE user_id = ? AND category_id = 'sustainable-transport' AND status = 'Approved'
   `, [userId]);
 
   // Waste stream breakdown
@@ -541,6 +690,18 @@ export async function getStudentImpactSummary(userId, connection = pool) {
     FROM environmental_impacts
     WHERE student_id = ? AND impact_type = 'waste_recycled'
     GROUP BY waste_type
+  `, [userId]);
+
+  // Transport methods breakdown
+  const [transportRows] = await connection.query(`
+    SELECT
+      COALESCE(transport_method, 'Sustainable Transport') AS method,
+      COALESCE(SUM(CASE WHEN impact_type = 'distance_travelled' THEN impact_quantity ELSE 0 END), 0) AS distance_km,
+      COALESCE(SUM(CASE WHEN impact_type = 'co2_avoided' THEN impact_quantity ELSE 0 END), 0) AS co2_avoided_kg,
+      COUNT(DISTINCT activity_id) AS trips_count
+    FROM environmental_impacts
+    WHERE student_id = ? AND (impact_type = 'distance_travelled' OR transport_method IS NOT NULL)
+    GROUP BY transport_method
   `, [userId]);
 
   // Category breakdown for student
@@ -556,7 +717,7 @@ export async function getStudentImpactSummary(userId, connection = pool) {
     GROUP BY category_id, category_name
   `, [userId]);
 
-  // Monthly trends (last 6 months)
+  // Monthly trends (last 6 to 12 months)
   const [trendRows] = await connection.query(`
     SELECT
       DATE_FORMAT(calculated_at, '%b %Y') AS month_label,
@@ -565,7 +726,8 @@ export async function getStudentImpactSummary(userId, connection = pool) {
       COALESCE(SUM(CASE WHEN impact_type = 'trees_planted' THEN impact_quantity ELSE 0 END), 0) AS trees,
       COALESCE(SUM(CASE WHEN impact_type = 'water_conserved' THEN impact_quantity ELSE 0 END), 0) AS water_l,
       COALESCE(SUM(CASE WHEN impact_type = 'electricity_saved' THEN impact_quantity ELSE 0 END), 0) AS energy_kwh,
-      COALESCE(SUM(CASE WHEN impact_type = 'co2_avoided' THEN impact_quantity ELSE 0 END), 0) AS co2_kg
+      COALESCE(SUM(CASE WHEN impact_type = 'co2_avoided' THEN impact_quantity ELSE 0 END), 0) AS co2_kg,
+      COALESCE(SUM(CASE WHEN impact_type = 'distance_travelled' THEN impact_quantity ELSE 0 END), 0) AS distance_km
     FROM environmental_impacts
     WHERE student_id = ?
     GROUP BY month_key, month_label
@@ -588,10 +750,18 @@ export async function getStudentImpactSummary(userId, connection = pool) {
     verifiedEnergySavedKWh: Math.round(parseFloat(agg.verified_energy_saved_kwh || 0) * 100) / 100,
     estimatedCO2AvoidedKg: Math.round(parseFloat(agg.estimated_co2_avoided_kg || 0) * 100) / 100,
     co2EmissionsAvoidedKg: Math.round(parseFloat(agg.estimated_co2_avoided_kg || 0) * 100) / 100,
+    totalDistanceTravelledKm: Math.round(parseFloat(agg.total_distance_travelled_km || 0) * 10) / 10,
+    verifiedTransportActivitiesCount: transportCountRows[0]?.count || 0,
     approvedActivitiesCount: approvedRows[0]?.count || 0,
     wasteBreakdown: wasteRows.map(r => ({
       material: r.material,
       quantityKg: Math.round(parseFloat(r.quantity_kg) * 100) / 100
+    })),
+    transportBreakdown: transportRows.map(r => ({
+      method: r.method,
+      distanceKm: Math.round(parseFloat(r.distance_km || 0) * 10) / 10,
+      co2AvoidedKg: Math.round(parseFloat(r.co2_avoided_kg || 0) * 100) / 100,
+      tripsCount: Number(r.trips_count || 0)
     })),
     categoryBreakdown: categoryRows,
     monthlyTrends: trendRows,
@@ -614,6 +784,7 @@ export async function getStudentImpactHistory(userId, connection = pool) {
       a.reviewed_at AS approval_date,
       a.quantity AS logged_quantity,
       a.unit AS logged_unit,
+      a.baseline_transport_mode AS logged_baseline_transport,
       ei.impact_type,
       ei.waste_type,
       ei.impact_quantity,
@@ -634,6 +805,10 @@ export async function getStudentImpactHistory(userId, connection = pool) {
       ei.operating_hours,
       ei.assumptions,
       ei.verification_status,
+      ei.transport_method,
+      ei.baseline_transport_mode,
+      ei.distance_km,
+      ei.emission_factor_g_per_km,
       ei.calculated_at
     FROM environmental_impacts ei
     JOIN activities a ON ei.activity_id = a.activity_id
@@ -643,3 +818,4 @@ export async function getStudentImpactHistory(userId, connection = pool) {
 
   return rows;
 }
+

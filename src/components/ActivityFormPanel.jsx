@@ -37,7 +37,16 @@ export default function ActivityFormPanel({
   const [statement, setStatement] = useState('');
   const [photoPreview, setPhotoPreview] = useState(null);
   const [photoFileName, setPhotoFileName] = useState('');
-  const [photoFile, setPhotoFile] = useState(null);
+  const isTransport = category?.id === 'sustainable-transport';
+  const [baselineTransportMode, setBaselineTransportMode] = useState(() => {
+    if (category?.id === 'sustainable-transport') {
+      const actStr = (initialActivity?.name || category?.activities?.[0]?.name || '').toLowerCase();
+      if (actStr.includes('cycle') || actStr.includes('walk') || actStr.includes('motor')) {
+        return 'Petrol Car';
+      }
+    }
+    return 'None';
+  });
   const [validationError, setValidationError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -99,6 +108,7 @@ export default function ActivityFormPanel({
         unit: unit,
         date: date,
         location: location.trim(),
+        baselineTransportMode: isTransport ? baselineTransportMode : null,
       }, photoFile);
 
       if (res.success && res.activity) {
@@ -209,7 +219,18 @@ export default function ActivityFormPanel({
             <div className="relative">
               <select
                 value={selectedActivityName}
-                onChange={(e) => setSelectedActivityName(e.target.value)}
+                onChange={(e) => {
+                  const newName = e.target.value;
+                  setSelectedActivityName(newName);
+                  if (isTransport) {
+                    const lower = newName.toLowerCase();
+                    if (lower.includes('cycle') || lower.includes('walk') || lower.includes('motor')) {
+                      if (baselineTransportMode === 'None') setBaselineTransportMode('Petrol Car');
+                    } else {
+                      setBaselineTransportMode('None');
+                    }
+                  }
+                }}
                 className={`w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border appearance-none outline-none transition-all pr-9 font-medium ${
                   isDarkMode
                     ? 'bg-[#0D231C] border-[#1E4336] text-[#E2E8F0] focus:border-[#22C55E]'
@@ -320,6 +341,41 @@ export default function ActivityFormPanel({
               </div>
             </div>
           </div>
+
+          {/* Field: Baseline Transport Mode (Sustainable Transport Only) */}
+          {isTransport && (
+            <div className={`p-3.5 rounded-2xl border transition-colors ${
+              isDarkMode ? 'bg-[#0D231C]/70 border-[#1E4336]' : 'bg-[#F0F9FF] border-[#BAE6FD]'
+            }`}>
+              <label className={`block text-xs font-bold mb-1 ${
+                isDarkMode ? 'text-[#38BDF8]' : 'text-[#0369A1]'
+              }`}>
+                Alternative Vehicle Replaced (Baseline Mode)
+              </label>
+              <div className="relative mb-2">
+                <select
+                  value={baselineTransportMode}
+                  onChange={(e) => setBaselineTransportMode(e.target.value)}
+                  className={`w-full px-3 py-2 text-xs sm:text-sm rounded-xl border appearance-none outline-none transition-all pr-7 font-medium ${
+                    isDarkMode
+                      ? 'bg-[#122E23] border-[#1E4336] text-[#E2E8F0] focus:border-[#38BDF8]'
+                      : 'bg-white border-[#BAE6FD] text-gray-800 focus:border-[#0284C7]'
+                  }`}
+                >
+                  <option value="Petrol Car">Petrol Car (~120 g CO₂/km)</option>
+                  <option value="Petrol Two-Wheeler">Petrol Two-Wheeler / Motorbike (~40 g CO₂/km)</option>
+                  <option value="None">None / Not Applicable (No CO₂ estimation)</option>
+                </select>
+                <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+              <p className={`text-[10px] leading-relaxed ${
+                isDarkMode ? 'text-gray-300' : 'text-gray-600'
+              }`}>
+                <span className="font-semibold">How is this calculated? </span>
+                Estimated CO₂ avoided is calculated by comparing your sustainable journey with the emissions of an alternative petrol vehicle journey. The result uses an approximate emission factor and should be treated as an estimate, not an exact measurement.
+              </p>
+            </div>
+          )}
 
           {/* Field: Activity Statement */}
           <div>

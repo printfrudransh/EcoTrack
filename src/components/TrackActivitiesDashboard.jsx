@@ -183,7 +183,9 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
           const pts = curr.pointsAwarded || parseInt((curr.points || '').replace('+', '').replace('—', '0'), 10);
           return acc + (isNaN(pts) ? 0 : pts);
         }, 0);
-  const co2ImpactRecorded = calculateActivitiesCO2(activitiesList);
+  const co2ImpactRecorded = dashboardSummary?.co2ImpactRecorded !== undefined
+    ? dashboardSummary.co2ImpactRecorded
+    : calculateActivitiesCO2(activitiesList);
   const campaignsJoinedCount = dashboardSummary?.campaignsJoined !== undefined
     ? dashboardSummary.campaignsJoined
     : userCampaigns.filter((c) => c.participationStatus === 'Active').length;

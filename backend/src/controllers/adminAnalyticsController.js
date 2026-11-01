@@ -271,6 +271,15 @@ export async function getCarbonAnalytics(req, res) {
         assumptions: 'Measured domestic/campus water volume saved against established baseline.',
         method: 'Water saved (L) = Baseline consumption - Actual consumption.',
         lastUpdated: '2026-03-31'
+      },
+      {
+        activityType: 'Sustainable Transport (Vehicle Displacement Baseline)',
+        factorValue: 'Petrol car: ~120 g/km | Petrol 2W: ~40 g/km',
+        unit: 'g CO₂ / km avoided',
+        source: 'Real-world Transport Emission Baselines (Illustrative Configurable Baselines, Version 1.0)',
+        assumptions: 'Estimated CO₂ avoided by substituting motorized personal transport (petrol car: ~120 g/km, petrol two-wheeler: ~40 g/km) with zero-emission walking or cycling. Valid only with identified alternative journey.',
+        method: 'Estimated CO₂ avoided (kg) = Distance (km) × Applicable baseline factor (g/km) / 1000.',
+        lastUpdated: '2026-04-01'
       }
     ];
 

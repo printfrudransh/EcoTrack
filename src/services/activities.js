@@ -81,6 +81,9 @@ export async function submitActivityApi(activityData, photoFile = null) {
     if (activityData.campaignId) {
       formData.append('campaignId', activityData.campaignId);
     }
+    if (activityData.baselineTransportMode) {
+      formData.append('baselineTransportMode', activityData.baselineTransportMode);
+    }
     if (photoFile) {
       formData.append('photo', photoFile);
     }
