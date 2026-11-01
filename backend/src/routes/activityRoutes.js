@@ -2,6 +2,7 @@ import express from 'express';
 import {
   submitActivity,
   getMyActivities,
+  getStudentDashboardSummary,
   getActivityById,
   getAdminActivities,
   getActivityStats,
@@ -28,6 +29,13 @@ router.get(
   '/my',
   requireAuth,
   getMyActivities
+);
+
+// 2b. Get student dashboard statistics summary directly from MySQL
+router.get(
+  '/summary',
+  requireAuth,
+  getStudentDashboardSummary
 );
 
 // 3. Administrator route: activity verification statistics (7 KPI cards)

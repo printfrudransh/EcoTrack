@@ -26,12 +26,33 @@ export async function fetchMyActivitiesApi(statusFilter = 'All', sort = 'newest'
 
     if (res.ok) {
       const data = await res.json();
-      return data.activities || [];
+      return { success: true, activities: data.activities || [] };
     }
-    return [];
+    return { success: false, activities: [] };
   } catch (err) {
     console.error('[Activities Service] fetchMyActivitiesApi error:', err);
-    return [];
+    return { success: false, activities: [] };
+  }
+}
+
+/**
+ * Fetch student dashboard aggregation statistics directly from MySQL
+ */
+export async function fetchStudentDashboardSummaryApi() {
+  try {
+    const res = await fetch(`${API_BASE}/summary`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      return { success: true, summary: data.summary };
+    }
+    return { success: false, summary: null };
+  } catch (err) {
+    console.error('[Activities Service] fetchStudentDashboardSummaryApi error:', err);
+    return { success: false, summary: null };
   }
 }
 

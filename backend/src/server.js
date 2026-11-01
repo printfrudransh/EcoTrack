@@ -9,6 +9,8 @@ import activityRoutes from './routes/activityRoutes.js';
 import reportRoutes from './routes/reportRoutes.js';
 import campaignRoutes from './routes/campaignRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+import { getStudentDashboardSummary } from './controllers/activityController.js';
+import { requireAuth } from './middleware/authMiddleware.js';
 import { initializeDatabase, pool } from './config/db.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -69,6 +71,9 @@ app.use('/api/activities', activityRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/campaigns', campaignRoutes);
 app.use('/api/admin', adminRoutes);
+
+// Student dashboard summary endpoint
+app.get('/api/dashboard/summary', requireAuth, getStudentDashboardSummary);
 
 // Health check endpoint
 app.get('/api/health', async (req, res) => {

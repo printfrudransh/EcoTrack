@@ -16,7 +16,8 @@ import {
   Trophy,
   Image as ImageIcon,
   ArrowUpDown,
-  X
+  X,
+  RotateCcw
 } from 'lucide-react';
 import {
   ACTIVITY_CATEGORIES,
@@ -25,7 +26,7 @@ import {
 } from '../data/activitiesData';
 import { getStoredReports } from '../data/reportsData';
 import { getJoinedCampaigns } from '../data/campaignsData';
-import { fetchMyActivitiesApi } from '../services/activities';
+import { fetchMyActivitiesApi, fetchStudentDashboardSummaryApi } from '../services/activities';
 import { fetchMyReportsApi } from '../services/reports';
 import { fetchMyCampaignsApi } from '../services/campaigns';
 import campusHeaderImg from '../assets/campus-header.jpg';
@@ -74,7 +75,9 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
   const [activitiesList, setActivitiesList] = useState([]);
   const [userReports, setUserReports] = useState([]);
   const [userCampaigns, setUserCampaigns] = useState([]);
+  const [dashboardSummary, setDashboardSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState(null);
 
   // Interaction State
   const [selectedCategoryForPicker, setSelectedCategoryForPicker] = useState(null);
@@ -85,35 +88,48 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
   const [sortOrder, setSortOrder] = useState('newest'); // 'newest' | 'oldest'
   const [selectedEvidenceUrl, setSelectedEvidenceUrl] = useState(null);
 
-  const loadActivitiesAndReports = async () => {
+  const loadActivitiesAndReports = async (isBackground = false) => {
+    if (!isBackground) {
+      setLoading(true);
+      setFetchError(null);
+    }
     try {
-      const [actsRes, repsRes, campsRes] = await Promise.all([
+      const [actsRes, repsRes, campsRes, summaryRes] = await Promise.all([
         fetchMyActivitiesApi(),
         fetchMyReportsApi(),
         fetchMyCampaignsApi(),
+        fetchStudentDashboardSummaryApi(),
       ]);
-      if (actsRes.success && Array.isArray(actsRes.activities)) {
-        setActivitiesList(actsRes.activities.map(normalizeActivity));
-      } else {
-        setActivitiesList(getStoredActivities(user).map(normalizeActivity));
+
+      const rawActs = actsRes?.success && Array.isArray(actsRes.activities)
+        ? actsRes.activities
+        : (Array.isArray(actsRes) ? actsRes : null);
+
+      if (rawActs) {
+        setActivitiesList(rawActs.map(normalizeActivity));
+      } else if (!isBackground) {
+        setFetchError('Unable to load your activity information. Please try again.');
       }
+
       const rawReps = repsRes?.success && Array.isArray(repsRes.reports)
         ? repsRes.reports
         : (Array.isArray(repsRes) ? repsRes : null);
       if (rawReps) {
         setUserReports(rawReps);
-      } else {
-        setUserReports(getStoredReports(user));
       }
+
       if (campsRes?.success && Array.isArray(campsRes.campaigns)) {
         setUserCampaigns(campsRes.campaigns);
-      } else {
-        setUserCampaigns(getJoinedCampaigns(user));
+      }
+
+      if (summaryRes?.success && summaryRes.summary) {
+        setDashboardSummary(summaryRes.summary);
       }
     } catch (err) {
-      setActivitiesList(getStoredActivities(user).map(normalizeActivity));
-      setUserReports(getStoredReports(user));
-      setUserCampaigns(getJoinedCampaigns(user));
+      console.error('[TrackActivitiesDashboard] load error:', err);
+      if (!isBackground) {
+        setFetchError('Unable to load your activity information. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
@@ -121,24 +137,64 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
 
   useEffect(() => {
     loadActivitiesAndReports();
+
+    const handleFocus = () => loadActivitiesAndReports(true);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        loadActivitiesAndReports(true);
+      }
+    };
+
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    // Periodic refresh every 15s so admin approvals reflect in real-time
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadActivitiesAndReports(true);
+      }
+    }, 15000);
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      clearInterval(interval);
+    };
   }, [user]);
 
   // Calculate dynamic stats strictly from user's records (zero for new users)
-  const totalActivitiesCount = activitiesList.length;
-  const approvedActivitiesCount = activitiesList.filter((a) => a.status === 'Approved').length;
-  const pendingActivitiesCount = activitiesList.filter((a) => a.status === 'Pending').length;
-  const rejectedActivitiesCount = activitiesList.filter((a) => a.status === 'Rejected').length;
-  const totalEcoPoints = activitiesList
-    .filter((a) => a.status === 'Approved')
-    .reduce((acc, curr) => {
-      const pts = curr.pointsAwarded || parseInt((curr.points || '').replace('+', '').replace('—', '0'), 10);
-      return acc + (isNaN(pts) ? 0 : pts);
-    }, 0);
+  const totalActivitiesCount = dashboardSummary?.totalActivities !== undefined
+    ? dashboardSummary.totalActivities
+    : activitiesList.length;
+  const approvedActivitiesCount = dashboardSummary?.approvedActivities !== undefined
+    ? dashboardSummary.approvedActivities
+    : activitiesList.filter((a) => a.status === 'Approved').length;
+  const pendingActivitiesCount = dashboardSummary?.pendingActivities !== undefined
+    ? dashboardSummary.pendingActivities
+    : activitiesList.filter((a) => a.status === 'Pending').length;
+  const rejectedActivitiesCount = dashboardSummary?.rejectedActivities !== undefined
+    ? dashboardSummary.rejectedActivities
+    : activitiesList.filter((a) => a.status === 'Rejected').length;
+  const totalEcoPoints = dashboardSummary?.totalEcoPoints !== undefined
+    ? dashboardSummary.totalEcoPoints
+    : activitiesList
+        .filter((a) => a.status === 'Approved')
+        .reduce((acc, curr) => {
+          const pts = curr.pointsAwarded || parseInt((curr.points || '').replace('+', '').replace('—', '0'), 10);
+          return acc + (isNaN(pts) ? 0 : pts);
+        }, 0);
   const co2ImpactRecorded = calculateActivitiesCO2(activitiesList);
-  const campaignsJoinedCount = userCampaigns.filter((c) => c.participationStatus === 'Active').length;
-  const issuesReportedCount = userReports.length;
-  const resolvedReportsCount = userReports.filter((r) => r.status === 'Resolved').length;
+  const campaignsJoinedCount = dashboardSummary?.campaignsJoined !== undefined
+    ? dashboardSummary.campaignsJoined
+    : userCampaigns.filter((c) => c.participationStatus === 'Active').length;
+  const issuesReportedCount = dashboardSummary?.issuesReported !== undefined
+    ? dashboardSummary.issuesReported
+    : userReports.length;
+  const resolvedReportsCount = dashboardSummary?.resolvedReports !== undefined
+    ? dashboardSummary.resolvedReports
+    : userReports.filter((r) => r.status === 'Resolved').length;
   const leaderboardPoints = totalEcoPoints;
+  const campusRank = dashboardSummary?.campusRank || 'Not ranked';
 
   // Step 1: User clicks a category card -> opens category picker
   const handleCategoryCardClick = (cat) => {
@@ -170,14 +226,19 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
   const handleActivitySubmitSuccess = (newRecord) => {
     const normalized = normalizeActivity(newRecord);
     setActivitiesList((prev) => [normalized, ...prev.filter(a => a.id !== normalized.id)]);
+    setDashboardSummary((prev) => prev ? {
+      ...prev,
+      totalActivities: (prev.totalActivities || 0) + 1,
+      pendingActivities: (prev.pendingActivities || 0) + 1,
+    } : null);
     handleCloseForm();
     onToast?.({
       type: 'success',
       title: 'Activity Logged!',
       message: `Successfully recorded "${normalized.activityName}". Status: Pending verification.`,
     });
-    // Re-sync with MySQL database
-    loadActivitiesAndReports();
+    // Immediately reload latest records and summary from MySQL database
+    loadActivitiesAndReports(true);
   };
 
   const getStatusBadge = (status) => {
@@ -380,7 +441,7 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
                     <span className={`text-xs font-bold font-['Outfit'] block leading-tight ${
                       isDarkMode ? 'text-white' : 'text-[#0F392B]'
                     }`}>
-                      Not ranked
+                      {campusRank}
                     </span>
                     <span className="text-[11px] text-gray-400 font-medium">Campus Rank</span>
                   </div>
@@ -390,6 +451,26 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
 
             </div>
           </div>
+
+          {/* Error State Banner with Retry */}
+          {fetchError && (
+            <div className="mb-6 p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 flex-shrink-0" />
+                <span className="text-xs font-medium text-rose-700 dark:text-rose-300">
+                  {fetchError}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => loadActivitiesAndReports()}
+                className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer flex-shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Retry</span>
+              </button>
+            </div>
+          )}
 
           {/* User Personal Metrics (Clean Initial Zero Values) */}
           <div className="mb-8">
@@ -646,7 +727,12 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
             </div>
 
             {/* Activities Table or Clean Empty State (Screens 2 & 5) */}
-            {activitiesList.length === 0 ? (
+            {loading && activitiesList.length === 0 ? (
+              <div className="py-12 flex flex-col items-center justify-center text-center">
+                <div className="w-8 h-8 border-2 border-[#16A34A] border-t-transparent rounded-full animate-spin mb-3"></div>
+                <span className="text-xs text-gray-400">Loading your activity history...</span>
+              </div>
+            ) : activitiesList.length === 0 ? (
               <div className="py-12 flex flex-col items-center justify-center text-center">
                 <div className={`w-14 h-14 rounded-2xl flex items-center justify-center mb-3 ${
                   isDarkMode ? 'bg-[#0D231C] text-[#22C55E]' : 'bg-[#EAF8EC] text-[#16A34A]'
@@ -656,11 +742,23 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
                 <h4 className={`text-base font-bold font-['Outfit'] mb-1 ${
                   isDarkMode ? 'text-[#ECFDF5]' : 'text-[#0F392B]'
                 }`}>
-                  No activities yet
+                  No activities logged yet.
                 </h4>
-                <p className="text-xs text-gray-400 max-w-xs">
-                  Start logging your activities to see them here.
+                <p className="text-xs text-gray-400 max-w-sm mb-4">
+                  Start tracking your environmental actions to see your contributions here.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (categories.length > 0) {
+                      handleCategoryCardClick(categories[0]);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold transition-all shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Leaf className="w-3.5 h-3.5" />
+                  <span>Track Activities</span>
+                </button>
               </div>
             ) : (
               <div className="overflow-x-auto">

@@ -249,6 +249,88 @@ export async function getMyActivities(req, res) {
 }
 
 /**
+ * GET /api/activities/summary or GET /api/dashboard/summary
+ * Direct MySQL aggregation for Student Dashboard summary cards
+ */
+export async function getStudentDashboardSummary(req, res) {
+  try {
+    const userId = req.session.user.userId;
+
+    // 1. Activities Breakdown
+    const [actCounts] = await pool.query(`
+      SELECT
+        COUNT(*) as totalActivities,
+        COALESCE(SUM(CASE WHEN status = 'Approved' THEN 1 ELSE 0 END), 0) as approvedActivities,
+        COALESCE(SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END), 0) as pendingActivities,
+        COALESCE(SUM(CASE WHEN status = 'Rejected' THEN 1 ELSE 0 END), 0) as rejectedActivities
+      FROM activities
+      WHERE user_id = ?
+    `, [userId]);
+
+    // 2. Total Eco Points from immutable ledger
+    const [pointsRow] = await pool.query(`
+      SELECT COALESCE(SUM(points_delta), 0) as totalEcoPoints
+      FROM points_transactions
+      WHERE user_id = ?
+    `, [userId]);
+
+    // 3. Campaigns Joined count
+    const [campaignsRow] = await pool.query(`
+      SELECT COUNT(*) as campaignsJoined
+      FROM campaign_participants
+      WHERE user_id = ? AND status = 'Active'
+    `, [userId]);
+
+    // 4. Reports count
+    const [reportsRow] = await pool.query(`
+      SELECT
+        COUNT(*) as issuesReported,
+        COALESCE(SUM(CASE WHEN status = 'Resolved' THEN 1 ELSE 0 END), 0) as resolvedReports
+      FROM reports
+      WHERE user_id = ?
+    `, [userId]);
+
+    // 5. Campus Rank from leaderboard
+    const [rankRows] = await pool.query(`
+      SELECT rank_num FROM (
+        SELECT
+          u.user_id,
+          DENSE_RANK() OVER (ORDER BY COALESCE(SUM(pt.points_delta), 0) DESC, u.user_id ASC) as rank_num
+        FROM users u
+        LEFT JOIN points_transactions pt ON u.user_id = pt.user_id
+        WHERE u.role = 'student'
+        GROUP BY u.user_id
+      ) ranked
+      WHERE user_id = ?
+    `, [userId]);
+
+    const act = actCounts[0] || {};
+    const rep = reportsRow[0] || {};
+
+    return res.status(200).json({
+      success: true,
+      summary: {
+        totalActivities: Number(act.totalActivities) || 0,
+        approvedActivities: Number(act.approvedActivities) || 0,
+        pendingActivities: Number(act.pendingActivities) || 0,
+        rejectedActivities: Number(act.rejectedActivities) || 0,
+        totalEcoPoints: Number(pointsRow[0]?.totalEcoPoints) || 0,
+        campaignsJoined: Number(campaignsRow[0]?.campaignsJoined) || 0,
+        issuesReported: Number(rep.issuesReported) || 0,
+        resolvedReports: Number(rep.resolvedReports) || 0,
+        campusRank: rankRows.length > 0 ? `#${rankRows[0].rank_num}` : 'Not ranked',
+      },
+    });
+  } catch (err) {
+    console.error('[Activity Controller Error] getStudentDashboardSummary:', err);
+    return res.status(500).json({
+      success: false,
+      error: 'Could not calculate student dashboard summary statistics.',
+    });
+  }
+}
+
+/**
  * GET /api/activities/:id
  * Get single activity by ID (authorized student or admin)
  */
