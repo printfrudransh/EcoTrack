@@ -24,6 +24,9 @@ import {
   MapPin,
   Menu,
   Leaf,
+  GraduationCap,
+  Bell,
+  User as UserIcon,
 } from 'lucide-react';
 import { fetchLeaderboardUsers } from '../services/auth';
 import { fetchAdminActivitiesApi, updateActivityStatusApi } from '../services/activities';
@@ -91,6 +94,8 @@ export default function AdminDashboard({
   const [repReviewError, setRepReviewError] = useState('');
 
   const [selectedPhotoPreview, setSelectedPhotoPreview] = useState(null);
+  const [showTopNotifications, setShowTopNotifications] = useState(false);
+  const [showTopProfileMenu, setShowTopProfileMenu] = useState(false);
 
   const isAuthorized = user?.role === 'admin';
 
@@ -196,6 +201,7 @@ export default function AdminDashboard({
       if (res.success) {
         setSelectedActivity(null);
         await loadAdminData();
+        window.dispatchEvent(new CustomEvent('ecotrack:data-updated'));
       } else {
         setActReviewError(res.error || 'Failed to update activity review.');
       }
@@ -243,6 +249,7 @@ export default function AdminDashboard({
       if (res.success) {
         setSelectedReport(null);
         await loadAdminData();
+        window.dispatchEvent(new CustomEvent('ecotrack:data-updated'));
       } else {
         setRepReviewError(res.error || 'Failed to update report status.');
       }
@@ -296,17 +303,17 @@ export default function AdminDashboard({
 
   return (
     <div className={`min-h-screen w-full flex font-['Plus_Jakarta_Sans',sans-serif] ${
-      isDarkMode ? 'bg-[#061611] text-[#E2E8F0]' : 'bg-[#F4F7F4] text-[#1E293B]'
+      isDarkMode ? 'bg-[#081711] text-[#E2E8F0]' : 'bg-[#F3F8F0] text-[#172B22]'
     }`}>
       {/* ========================================================================= */}
-      {/* 3. ADMIN SIDEBAR (Dark Forest-Green) */}
+      {/* 3. ADMIN SIDEBAR (Deep Forest-Green matching Reference Image)            */}
       {/* ========================================================================= */}
-      <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#052016] text-white flex flex-col justify-between border-r border-[#0D3828] transition-transform duration-300 lg:translate-x-0 ${
+      <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#063D2C] text-white flex flex-col justify-between border-r border-[#0A4D38] transition-transform duration-300 lg:translate-x-0 ${
         mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
       }`}>
         {/* Top: EcoTrack Logo & Branding */}
         <div className="flex flex-col">
-          <div className="p-5 flex items-center justify-between border-b border-[#0E3524]">
+          <div className="p-5 flex items-center justify-between border-b border-[#0A4D38]">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-md">
                 <Leaf className="w-5 h-5 fill-white/20" />
@@ -589,36 +596,134 @@ export default function AdminDashboard({
           </div>
         </div>
 
-        {/* Top utility sub-header for quick portal actions */}
-        <div className="hidden lg:flex items-center justify-between px-8 py-2.5 border-b border-gray-200/60 dark:border-[#1E4336]/60 bg-white/60 dark:bg-[#071F17]/60 text-xs">
-          <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
-            <span className="font-semibold text-emerald-600 dark:text-emerald-400">Campus Oversight:</span>
-            <span>{user?.college || 'BMS College of Engineering'}</span>
-            <span>&bull;</span>
-            <span>SDG 13 – Climate Action</span>
+        {/* Top Header Bar matching Reference Design */}
+        <div className="hidden lg:flex items-center justify-between px-8 py-3.5 border-b border-[#DCEBDD] dark:border-[#1E4336] bg-white/70 dark:bg-[#071F17]/70 backdrop-blur-xs text-xs sticky top-0 z-20">
+          {/* Left: Campus Oversight Pill */}
+          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-[#DCEBDD] dark:border-[#1E4336] bg-white dark:bg-[#0B231B] shadow-2xs">
+            <GraduationCap className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span className="font-bold text-[#172B22] dark:text-gray-200">Campus Oversight:</span>
+            <span className="text-[#728078] dark:text-gray-400">{user?.college || 'BMS College of Engineering'}</span>
+            <span className="text-gray-300 dark:text-gray-600">&bull;</span>
+            <span className="font-semibold text-emerald-600 dark:text-emerald-400">SDG 13 – Climate Action</span>
           </div>
-          <div className="flex items-center gap-4">
+
+          {/* Center: Global Search Bar */}
+          <div className="relative max-w-sm xl:max-w-md w-full mx-4">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search admin records, students, campaigns..."
+              className="w-full pl-9 pr-4 py-1.5 rounded-full text-xs border border-[#DCEBDD] dark:border-[#1E4336] bg-white dark:bg-[#0B231B] text-[#172B22] dark:text-gray-200 shadow-2xs placeholder-gray-400 focus:outline-none focus:border-emerald-500 transition-colors"
+            />
+          </div>
+
+          {/* Right: Controls & Profile */}
+          <div className="flex items-center gap-3">
+            {/* Theme Toggle Button */}
             {onToggleTheme && (
               <button
                 onClick={onToggleTheme}
-                className="flex items-center gap-1.5 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-full border border-[#DCEBDD] dark:border-[#1E4336] bg-white dark:bg-[#0B231B] shadow-2xs flex items-center justify-center text-gray-600 dark:text-gray-300 hover:text-emerald-600 cursor-pointer transition-colors"
+                title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               >
-                {isDarkMode ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5" />}
-                <span>{isDarkMode ? 'Light Mode' : 'Dark Mode'}</span>
+                {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Sun className="w-4 h-4 text-amber-500" />}
               </button>
             )}
-            <button
-              onClick={onNavigateToStudentDashboard}
-              className="text-teal-600 dark:text-teal-400 hover:underline font-semibold cursor-pointer"
-            >
-              Student Portal View
-            </button>
-            <button
-              onClick={onNavigateToPublic}
-              className="text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors cursor-pointer"
-            >
-              Public Site
-            </button>
+
+            {/* Notifications Button */}
+            <div className="relative">
+              <button
+                onClick={() => setShowTopNotifications(!showTopNotifications)}
+                className="w-8 h-8 rounded-full border border-[#DCEBDD] dark:border-[#1E4336] bg-white dark:bg-[#0B231B] shadow-2xs flex items-center justify-center text-gray-600 dark:text-gray-300 hover:text-emerald-600 cursor-pointer transition-colors relative"
+                title="Notifications"
+              >
+                <Bell className="w-4 h-4" />
+                <span className="w-2 h-2 rounded-full bg-rose-500 absolute top-1.5 right-1.5 ring-2 ring-white dark:ring-[#0B231B]" />
+              </button>
+
+              {showTopNotifications && (
+                <div className="absolute right-0 mt-2 w-72 p-3 rounded-2xl border border-[#DCEBDD] dark:border-[#1E4336] bg-white dark:bg-[#0B231B] shadow-xl z-50 text-xs">
+                  <div className="flex items-center justify-between pb-2 border-b border-gray-100 dark:border-[#1E4336]">
+                    <span className="font-bold text-gray-900 dark:text-white">Admin Notifications</span>
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">Live System</span>
+                  </div>
+                  <div className="flex flex-col gap-2 mt-2">
+                    <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-800 dark:text-emerald-300">
+                      <p className="font-semibold">New Activity Logged</p>
+                      <p className="text-[10px] opacity-80">Students submitted campus waste segregation evidence.</p>
+                    </div>
+                    <div className="p-2 rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-300">
+                      <p className="font-semibold">Action Items Pending</p>
+                      <p className="text-[10px] opacity-80">{pendingActivitiesCount} activities awaiting verification.</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Administrator Profile Pill */}
+            <div className="relative">
+              <button
+                onClick={() => setShowTopProfileMenu(!showTopProfileMenu)}
+                className="flex items-center gap-2 pl-1 pr-3 py-1 rounded-full border border-[#DCEBDD] dark:border-[#1E4336] bg-white dark:bg-[#0B231B] shadow-2xs hover:border-emerald-500 transition-colors cursor-pointer text-left"
+              >
+                <div className="w-7 h-7 rounded-full bg-emerald-500 flex items-center justify-center text-white shrink-0 font-bold shadow-xs">
+                  <UserIcon className="w-3.5 h-3.5" />
+                </div>
+                <div className="hidden sm:block leading-tight">
+                  <div className="text-xs font-bold text-[#172B22] dark:text-white truncate max-w-[110px]">
+                    {user?.name || user?.fullName || 'Demo Admin'}
+                  </div>
+                  <div className="text-[10px] text-[#728078] dark:text-gray-400 truncate max-w-[110px]">
+                    {user?.email || 'admin@ecotrack.demo'}
+                  </div>
+                </div>
+                <ChevronDown className="w-3.5 h-3.5 text-gray-400" />
+              </button>
+
+              {showTopProfileMenu && (
+                <div className="absolute right-0 mt-2 w-56 p-2 rounded-2xl border border-[#DCEBDD] dark:border-[#1E4336] bg-white dark:bg-[#0B231B] shadow-xl z-50 text-xs">
+                  <div className="px-3 py-2 border-b border-gray-100 dark:border-[#1E4336] mb-1">
+                    <span className="font-bold text-gray-900 dark:text-white block">
+                      {user?.name || 'Demo Admin'}
+                    </span>
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold uppercase tracking-wider">
+                      Campus Administrator
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => { setShowTopProfileMenu(false); onNavigateToStudentDashboard?.(); }}
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#F3F8F0] dark:hover:bg-[#122E23] text-gray-700 dark:text-gray-300 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Users className="w-4 h-4 text-emerald-600" />
+                    <span>Student Portal View</span>
+                  </button>
+                  <button
+                    onClick={() => { setShowTopProfileMenu(false); onNavigateToPublic?.(); }}
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#F3F8F0] dark:hover:bg-[#122E23] text-gray-700 dark:text-gray-300 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Home className="w-4 h-4 text-teal-600" />
+                    <span>Public Site</span>
+                  </button>
+                  <button
+                    onClick={() => { setShowTopProfileMenu(false); handleNavClick('audit-logs'); }}
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-[#F3F8F0] dark:hover:bg-[#122E23] text-gray-700 dark:text-gray-300 flex items-center gap-2 cursor-pointer"
+                  >
+                    <FileText className="w-4 h-4 text-sky-600" />
+                    <span>Security & Audit Logs</span>
+                  </button>
+                  <button
+                    onClick={() => { setShowTopProfileMenu(false); onLogout?.(); }}
+                    className="w-full text-left px-3 py-2 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/20 text-rose-600 flex items-center gap-2 cursor-pointer mt-1"
+                  >
+                    <X className="w-4 h-4" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 

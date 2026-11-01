@@ -71,6 +71,7 @@ export default function PointsManagementView({ isDarkMode = false }) {
 
       if (res.success) {
         setModalSuccess(res.message);
+        window.dispatchEvent(new CustomEvent('ecotrack:data-updated'));
         setTimeout(async () => {
           setSelectedUser(null);
           await loadPointsRoster();

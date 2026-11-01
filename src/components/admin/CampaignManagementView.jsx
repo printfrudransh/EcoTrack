@@ -97,6 +97,7 @@ export default function CampaignManagementView({ isDarkMode = false }) {
         if (res.success) {
           setShowModal(false);
           await loadCampaigns();
+          window.dispatchEvent(new CustomEvent('ecotrack:data-updated'));
         } else {
           setFormError(res.error || 'Failed to update campaign.');
         }
@@ -117,6 +118,7 @@ export default function CampaignManagementView({ isDarkMode = false }) {
         if (res.success) {
           setShowModal(false);
           await loadCampaigns();
+          window.dispatchEvent(new CustomEvent('ecotrack:data-updated'));
         } else {
           setFormError(res.error || 'Failed to create campaign.');
         }

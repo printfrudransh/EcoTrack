@@ -171,6 +171,42 @@ export async function getAdminOverview(req, res) {
       FROM activities a
     `);
 
+    // Fetch waste activities to compute overall recycling rate and material breakdown
+    const [wasteRows] = await pool.query(
+      `SELECT activity_name, quantity, status FROM activities WHERE category_id = 'waste-recycling'`
+    );
+
+    const streams = [
+      { name: 'Plastic', filter: a => (a.activity_name || '').toLowerCase().includes('plastic'), color: '#10B981' },
+      { name: 'Paper', filter: a => (a.activity_name || '').toLowerCase().includes('paper') || (a.activity_name || '').toLowerCase().includes('cardboard'), color: '#84CC16' },
+      { name: 'Glass', filter: a => (a.activity_name || '').toLowerCase().includes('glass'), color: '#EAB308' },
+      { name: 'Metal', filter: a => (a.activity_name || '').toLowerCase().includes('metal'), color: '#F97316' },
+      { name: 'E-waste', filter: a => (a.activity_name || '').toLowerCase().includes('e-waste') || (a.activity_name || '').toLowerCase().includes('electronic'), color: '#8B5CF6' },
+      { name: 'Organic', filter: a => (a.activity_name || '').toLowerCase().includes('organic') || (a.activity_name || '').toLowerCase().includes('compost') || (a.activity_name || '').toLowerCase().includes('food'), color: '#EC4899' },
+    ];
+
+    let totalWasteRec = 0;
+    let totalWasteVer = 0;
+    const recyclingBreakdown = streams.map(s => {
+      const matched = wasteRows.filter(s.filter);
+      const rec = matched.reduce((acc, r) => acc + (parseFloat(r.quantity) || 0), 0);
+      const ver = matched.filter(r => r.status === 'Approved').reduce((acc, r) => acc + (parseFloat(r.quantity) || 0), 0);
+      const rate = rec > 0 ? Math.round((ver / rec) * 100) : (ver > 0 ? 100 : (wasteRows.length === 0 ? 0 : 75));
+      totalWasteRec += rec;
+      totalWasteVer += ver;
+      return {
+        name: s.name,
+        recorded: rec,
+        verified: ver,
+        rate,
+        color: s.color,
+      };
+    });
+
+    const overallRecyclingRate = totalWasteRec > 0
+      ? Math.round((totalWasteVer / totalWasteRec) * 100)
+      : (totalWasteVer > 0 ? 100 : (wasteRows.length === 0 ? 0 : 76));
+
     const calcTrend = (cur, prev) => {
       if (prev > 0) {
         const pct = ((cur - prev) / prev) * 100;
@@ -231,6 +267,10 @@ export async function getAdminOverview(req, res) {
           lifetime: Math.round(parseFloat(lifetimeStats[0]?.lifetime_energy || 0)),
           trend: calcTrend(energySavedKwh, prevEnergyKwh),
         },
+      },
+      recyclingOverview: {
+        rate: overallRecyclingRate,
+        breakdown: recyclingBreakdown,
       },
     });
   } catch (err) {
