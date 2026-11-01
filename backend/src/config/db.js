@@ -529,18 +529,7 @@ export async function initializeDatabase() {
       console.log('[MySQL] Seeded campaigns table.');
     }
 
-    // Seed campaign participants if empty
-    const [partRows] = await connection.query(`SELECT COUNT(*) as count FROM campaign_participants`);
-    if (partRows[0].count === 0) {
-      const [students] = await connection.query(`SELECT user_id FROM users WHERE role = 'student' LIMIT 5`);
-      for (const st of students) {
-        await connection.query(`
-          INSERT INTO campaign_participants (campaign_id, user_id, status, role)
-          VALUES ('camp-cleanup-2026', ?, 'Active', 'Volunteer Participant')
-        `, [st.user_id]);
-      }
-      console.log('[MySQL] Seeded campaign participants.');
-    }
+
 
     // Seed initial admin audit logs if empty
     const [auditRows] = await connection.query(`SELECT COUNT(*) as count FROM admin_audit_logs`);
@@ -560,8 +549,8 @@ export async function initializeDatabase() {
 
     connection.release();
 
-    // Seed campus analytics data if needed
-    await seedCampusAnalyticsData();
+    // Campus analytics data seeding disabled to maintain clean production/evaluation state
+    // await seedCampusAnalyticsData();
 
     console.log('[MySQL] Database schema initialized and verified successfully.');
     return true;

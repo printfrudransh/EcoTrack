@@ -219,14 +219,15 @@ export async function getUserProfile(req, res) {
 
     const user = users[0];
 
-    // Activity counts
+    // Activity counts and last activity date
     const [actStats] = await pool.query(`
       SELECT
         COUNT(*) as total_activities,
         SUM(CASE WHEN status = 'Approved' THEN 1 ELSE 0 END) as approved_activities,
         SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) as pending_activities,
         SUM(CASE WHEN status = 'Rejected' THEN 1 ELSE 0 END) as rejected_activities,
-        SUM(CASE WHEN status = 'Flagged' THEN 1 ELSE 0 END) as flagged_activities
+        SUM(CASE WHEN status = 'Flagged' THEN 1 ELSE 0 END) as flagged_activities,
+        MAX(created_at) as last_activity_date
       FROM activities
       WHERE user_id = ?
     `, [userId]);
@@ -256,6 +257,7 @@ export async function getUserProfile(req, res) {
       success: true,
       profile: {
         ...user,
+        last_activity_date: actStats[0]?.last_activity_date || null,
         stats: {
           total_points: Number(pointsRow[0]?.total_points) || 0,
           total_activities: Number(actStats[0]?.total_activities) || 0,
@@ -265,6 +267,7 @@ export async function getUserProfile(req, res) {
           flagged_activities: Number(actStats[0]?.flagged_activities) || 0,
           campaigns_count: Number(campStats[0]?.campaigns_count) || 0,
           reports_count: Number(reportStats[0]?.reports_count) || 0,
+          last_activity_date: actStats[0]?.last_activity_date || null,
         },
       },
     });
@@ -329,7 +332,8 @@ export async function getUserCampaigns(req, res) {
         c.start_date,
         c.end_date,
         c.location,
-        COALESCE(act.approved_campaign_activities, 0) as approved_campaign_activities
+        COALESCE(act.approved_campaign_activities, 0) as approved_campaign_activities,
+        COALESCE(pt.bonus_points, 0) as campaign_bonus_points
       FROM campaign_participants cp
       JOIN campaigns c ON cp.campaign_id = c.campaign_id
       LEFT JOIN (
@@ -338,6 +342,12 @@ export async function getUserCampaigns(req, res) {
         WHERE status = 'Approved'
         GROUP BY campaign_id, user_id
       ) act ON cp.campaign_id = act.campaign_id AND cp.user_id = act.user_id
+      LEFT JOIN (
+        SELECT reference_id, user_id, SUM(points_delta) as bonus_points
+        FROM points_transactions
+        WHERE reference_type = 'campaign'
+        GROUP BY reference_id, user_id
+      ) pt ON (pt.reference_id = cp.campaign_id OR pt.reference_id = c.campaign_id) AND pt.user_id = cp.user_id
       WHERE cp.user_id = ?
       ORDER BY cp.joined_at DESC
     `, [userId]);
@@ -351,7 +361,7 @@ export async function getUserCampaigns(req, res) {
 
 /**
  * GET /api/admin/users/:id/points
- * Student's complete ledger transactions
+ * Student's complete ledger transactions and calculation breakdown
  */
 export async function getUserPointsLedger(req, res) {
   try {
@@ -371,16 +381,27 @@ export async function getUserPointsLedger(req, res) {
       ORDER BY created_at DESC
     `, [userId]);
 
-    const [totalRow] = await pool.query(`
-      SELECT COALESCE(SUM(points_delta), 0) as current_balance
+    const [summaryRow] = await pool.query(`
+      SELECT
+        COALESCE(SUM(points_delta), 0) as current_balance,
+        COALESCE(SUM(CASE WHEN points_delta > 0 THEN points_delta ELSE 0 END), 0) as lifetime_earned,
+        COALESCE(SUM(CASE WHEN transaction_type = 'Campaign Bonus' THEN points_delta ELSE 0 END), 0) as campaign_bonuses,
+        COALESCE(SUM(CASE WHEN transaction_type = 'Manual Adjustment' THEN points_delta ELSE 0 END), 0) as manual_adjustments,
+        COALESCE(SUM(CASE WHEN points_delta < 0 OR transaction_type = 'Reversal' THEN ABS(points_delta) ELSE 0 END), 0) as reversed_points
       FROM points_transactions
       WHERE user_id = ?
     `, [userId]);
 
+    const s = summaryRow[0] || {};
+
     return res.status(200).json({
       success: true,
-      currentBalance: Number(totalRow[0]?.current_balance) || 0,
-      current_balance: Number(totalRow[0]?.current_balance) || 0,
+      currentBalance: Number(s.current_balance) || 0,
+      current_balance: Number(s.current_balance) || 0,
+      lifetimeEarned: Number(s.lifetime_earned) || 0,
+      campaignBonuses: Number(s.campaign_bonuses) || 0,
+      manualAdjustments: Number(s.manual_adjustments) || 0,
+      reversedPoints: Number(s.reversed_points) || 0,
       transactions: rows,
     });
   } catch (err) {

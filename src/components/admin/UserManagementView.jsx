@@ -93,6 +93,8 @@ export default function UserManagementView({ isDarkMode = false }) {
   const [studentActivities, setStudentActivities] = useState([]);
   const [studentCampaigns, setStudentCampaigns] = useState([]);
   const [studentLedger, setStudentLedger] = useState([]);
+  const [studentPointsSummary, setStudentPointsSummary] = useState(null);
+  const [selectedActivityDetail, setSelectedActivityDetail] = useState(null);
   const [studentReports, setStudentReports] = useState([]);
   const [studentHistory, setStudentHistory] = useState([]);
   const [tabLoading, setTabLoading] = useState(false);
@@ -221,7 +223,16 @@ export default function UserManagementView({ isDarkMode = false }) {
           if (res.success) setStudentCampaigns(res.campaigns || []);
         } else if (profileTab === 'points') {
           const res = await fetchUserPointsLedgerApi(selectedStudentId);
-          if (res.success) setStudentLedger(res.transactions || []);
+          if (res.success) {
+            setStudentLedger(res.transactions || []);
+            setStudentPointsSummary({
+              currentBalance: res.currentBalance || 0,
+              lifetimeEarned: res.lifetimeEarned || 0,
+              campaignBonuses: res.campaignBonuses || 0,
+              manualAdjustments: res.manualAdjustments || 0,
+              reversedPoints: res.reversedPoints || 0,
+            });
+          }
         } else if (profileTab === 'reports') {
           const res = await fetchUserReportsApi(selectedStudentId);
           if (res.success) setStudentReports(res.reports || []);
@@ -915,42 +926,83 @@ export default function UserManagementView({ isDarkMode = false }) {
                     {/* 1. OVERVIEW TAB */}
                     {profileTab === 'overview' && (
                       <div className="flex flex-col gap-6">
-                        {/* Vital Stats Cards */}
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                          <div className={`p-4 rounded-2xl border ${
+                        {/* 7 Student Contribution Overview Cards (Section 5.B) */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+                          {/* 1. Total Eco Points */}
+                          <div className={`p-3 rounded-2xl border ${
                             isDarkMode ? 'bg-[#071B15] border-[#1E4336]' : 'bg-[#F8FAF7] border-[#DCEBDD]'
                           }`}>
-                            <span className="text-[11px] font-semibold text-gray-400">Total Eco Points</span>
-                            <div className="text-xl font-black font-['Outfit'] text-emerald-600 dark:text-emerald-400 mt-1">
-                              {profileData.stats.total_points} pts
+                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Eco Points</span>
+                            <div className="text-lg font-black font-['Outfit'] text-emerald-600 dark:text-emerald-400 mt-0.5">
+                              {profileData.stats.total_points}
                             </div>
+                            <span className="text-[9px] text-gray-400">Verified</span>
                           </div>
 
-                          <div className={`p-4 rounded-2xl border ${
+                          {/* 2. Total Activities */}
+                          <div className={`p-3 rounded-2xl border ${
                             isDarkMode ? 'bg-[#071B15] border-[#1E4336]' : 'bg-[#F8FAF7] border-[#DCEBDD]'
                           }`}>
-                            <span className="text-[11px] font-semibold text-gray-400">Submissions</span>
-                            <div className="text-xl font-black font-['Outfit'] text-gray-800 dark:text-white mt-1">
+                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Submitted</span>
+                            <div className="text-lg font-black font-['Outfit'] text-gray-800 dark:text-white mt-0.5">
                               {profileData.stats.total_activities}
                             </div>
+                            <span className="text-[9px] text-gray-400">Total Acts</span>
                           </div>
 
-                          <div className={`p-4 rounded-2xl border ${
+                          {/* 3. Approved Activities */}
+                          <div className={`p-3 rounded-2xl border ${
                             isDarkMode ? 'bg-[#071B15] border-[#1E4336]' : 'bg-[#F8FAF7] border-[#DCEBDD]'
                           }`}>
-                            <span className="text-[11px] font-semibold text-gray-400">Approved</span>
-                            <div className="text-xl font-black font-['Outfit'] text-teal-600 dark:text-teal-400 mt-1">
+                            <span className="text-[10px] font-bold text-teal-600 dark:text-teal-400 uppercase tracking-wider block">Approved</span>
+                            <div className="text-lg font-black font-['Outfit'] text-teal-600 dark:text-teal-400 mt-0.5">
                               {profileData.stats.approved_activities}
                             </div>
+                            <span className="text-[9px] text-teal-600/70">Verified</span>
                           </div>
 
-                          <div className={`p-4 rounded-2xl border ${
+                          {/* 4. Pending Activities */}
+                          <div className={`p-3 rounded-2xl border ${
                             isDarkMode ? 'bg-[#071B15] border-[#1E4336]' : 'bg-[#F8FAF7] border-[#DCEBDD]'
                           }`}>
-                            <span className="text-[11px] font-semibold text-gray-400">Pending</span>
-                            <div className="text-xl font-black font-['Outfit'] text-amber-500 mt-1">
+                            <span className="text-[10px] font-bold text-amber-500 uppercase tracking-wider block">Pending</span>
+                            <div className="text-lg font-black font-['Outfit'] text-amber-500 mt-0.5">
                               {profileData.stats.pending_activities}
                             </div>
+                            <span className="text-[9px] text-amber-500/70">In Review</span>
+                          </div>
+
+                          {/* 5. Rejected Activities */}
+                          <div className={`p-3 rounded-2xl border ${
+                            isDarkMode ? 'bg-[#071B15] border-[#1E4336]' : 'bg-[#F8FAF7] border-[#DCEBDD]'
+                          }`}>
+                            <span className="text-[10px] font-bold text-rose-500 uppercase tracking-wider block">Rejected</span>
+                            <div className="text-lg font-black font-['Outfit'] text-rose-500 mt-0.5">
+                              {profileData.stats.rejected_activities}
+                            </div>
+                            <span className="text-[9px] text-rose-500/70">Declined</span>
+                          </div>
+
+                          {/* 6. Campaigns Participated */}
+                          <div className={`p-3 rounded-2xl border ${
+                            isDarkMode ? 'bg-[#071B15] border-[#1E4336]' : 'bg-[#F8FAF7] border-[#DCEBDD]'
+                          }`}>
+                            <span className="text-[10px] font-bold text-indigo-500 uppercase tracking-wider block">Campaigns</span>
+                            <div className="text-lg font-black font-['Outfit'] text-indigo-500 mt-0.5">
+                              {profileData.stats.campaigns_count}
+                            </div>
+                            <span className="text-[9px] text-indigo-500/70">Joined</span>
+                          </div>
+
+                          {/* 7. Reports Submitted */}
+                          <div className={`p-3 rounded-2xl border ${
+                            isDarkMode ? 'bg-[#071B15] border-[#1E4336]' : 'bg-[#F8FAF7] border-[#DCEBDD]'
+                          }`}>
+                            <span className="text-[10px] font-bold text-sky-500 uppercase tracking-wider block">Reports</span>
+                            <div className="text-lg font-black font-['Outfit'] text-sky-500 mt-0.5">
+                              {profileData.stats.reports_count}
+                            </div>
+                            <span className="text-[9px] text-sky-500/70">Logged</span>
                           </div>
                         </div>
 
@@ -1341,6 +1393,18 @@ export default function UserManagementView({ isDarkMode = false }) {
                                 })}
                               </span>
                             </div>
+                            <div>
+                              <span className="text-gray-400 block text-[11px]">Last Activity</span>
+                              <span className="font-semibold">
+                                {profileData.last_activity_date
+                                  ? new Date(profileData.last_activity_date).toLocaleDateString('en-US', {
+                                      month: 'short',
+                                      day: 'numeric',
+                                      year: 'numeric',
+                                    })
+                                  : 'No activity yet'}
+                              </span>
+                            </div>
                           </div>
 
                           {profileData.admin_notes && (
@@ -1395,7 +1459,11 @@ export default function UserManagementView({ isDarkMode = false }) {
                         ) : (
                           <div className="divide-y divide-gray-100 dark:divide-[#1E4336]">
                             {studentActivities.map(act => (
-                              <div key={act.activity_id} className="py-3 flex items-start justify-between gap-3 text-xs">
+                              <div
+                                key={act.activity_id}
+                                onClick={() => setSelectedActivityDetail(act)}
+                                className="py-3 px-2 rounded-xl hover:bg-gray-50 dark:hover:bg-[#0E2D22]/60 flex items-start justify-between gap-3 text-xs cursor-pointer transition-colors"
+                              >
                                 <div>
                                   <div className="flex items-center gap-2">
                                     <span className="font-mono font-bold text-gray-400">ACT{String(act.activity_id).padStart(3, '0')}</span>
@@ -1421,6 +1489,14 @@ export default function UserManagementView({ isDarkMode = false }) {
                                     )}
                                   </div>
                                 </div>
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); setSelectedActivityDetail(act); }}
+                                  className="px-2.5 py-1 text-[11px] font-semibold text-emerald-600 hover:text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 rounded-lg shrink-0 cursor-pointer"
+                                >
+                                  View Details
+                                </button>
                               </div>
                             ))}
                           </div>
@@ -1445,11 +1521,22 @@ export default function UserManagementView({ isDarkMode = false }) {
                                     <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300">
                                       {c.campaign_status}
                                     </span>
+                                    <span className="px-2 py-0.2 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                      {c.participation_status || 'Registered'}
+                                    </span>
                                   </div>
                                   <div className="flex items-center gap-3 text-[11px] text-gray-400 mt-1">
+                                    <span>Category: <strong>{c.category}</strong></span>
+                                    <span>&bull;</span>
                                     <span>Registered: {new Date(c.registered_at).toLocaleDateString()}</span>
                                     <span>&bull;</span>
                                     <span>Approved Contributions: <strong>{c.approved_campaign_activities}</strong></span>
+                                    {c.campaign_bonus_points > 0 && (
+                                      <>
+                                        <span>&bull;</span>
+                                        <span className="text-indigo-600 dark:text-indigo-400 font-bold">+{c.campaign_bonus_points} pts bonus</span>
+                                      </>
+                                    )}
                                   </div>
                                 </div>
                               </div>
@@ -1461,7 +1548,45 @@ export default function UserManagementView({ isDarkMode = false }) {
 
                     {/* 4. POINTS LEDGER TAB */}
                     {profileTab === 'points' && (
-                      <div className="flex flex-col gap-3">
+                      <div className="flex flex-col gap-4">
+                        {/* Points Summary Cards (Section 5.F) */}
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+                          <div className={`p-3 rounded-xl border ${isDarkMode ? 'bg-[#071B15] border-[#1E4336]' : 'bg-[#F8FAF7] border-[#DCEBDD]'}`}>
+                            <span className="text-[10px] text-gray-400 font-bold uppercase block">Current Balance</span>
+                            <span className="text-base font-black text-emerald-600 dark:text-emerald-400 block mt-0.5">
+                              {studentPointsSummary?.currentBalance ?? profileData.stats.total_points} pts
+                            </span>
+                          </div>
+
+                          <div className={`p-3 rounded-xl border ${isDarkMode ? 'bg-[#071B15] border-[#1E4336]' : 'bg-[#F8FAF7] border-[#DCEBDD]'}`}>
+                            <span className="text-[10px] text-gray-400 font-bold uppercase block">Lifetime Earned</span>
+                            <span className="text-base font-black text-teal-600 dark:text-teal-400 block mt-0.5">
+                              {studentPointsSummary?.lifetimeEarned ?? profileData.stats.total_points} pts
+                            </span>
+                          </div>
+
+                          <div className={`p-3 rounded-xl border ${isDarkMode ? 'bg-[#071B15] border-[#1E4336]' : 'bg-[#F8FAF7] border-[#DCEBDD]'}`}>
+                            <span className="text-[10px] text-gray-400 font-bold uppercase block">Campaign Bonus</span>
+                            <span className="text-base font-black text-indigo-500 block mt-0.5">
+                              {studentPointsSummary?.campaignBonuses || 0} pts
+                            </span>
+                          </div>
+
+                          <div className={`p-3 rounded-xl border ${isDarkMode ? 'bg-[#071B15] border-[#1E4336]' : 'bg-[#F8FAF7] border-[#DCEBDD]'}`}>
+                            <span className="text-[10px] text-gray-400 font-bold uppercase block">Manual Adjustments</span>
+                            <span className="text-base font-black text-purple-500 block mt-0.5">
+                              {studentPointsSummary?.manualAdjustments || 0} pts
+                            </span>
+                          </div>
+
+                          <div className={`p-3 rounded-xl border ${isDarkMode ? 'bg-[#071B15] border-[#1E4336]' : 'bg-[#F8FAF7] border-[#DCEBDD]'}`}>
+                            <span className="text-[10px] text-gray-400 font-bold uppercase block">Reversed Points</span>
+                            <span className="text-base font-black text-rose-500 block mt-0.5">
+                              {studentPointsSummary?.reversedPoints || 0} pts
+                            </span>
+                          </div>
+                        </div>
+
                         {tabLoading ? (
                           <div className="py-8 text-center text-xs text-gray-400">Loading points transactions...</div>
                         ) : studentLedger.length === 0 ? (
@@ -1685,6 +1810,137 @@ export default function UserManagementView({ isDarkMode = false }) {
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
                 >
                   {actionLoading ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* ========================================================================= */}
+      {/* 8. ACTIVITY DETAILS MODAL                                                 */}
+      {/* ========================================================================= */}
+      <AnimatePresence>
+        {selectedActivityDetail && (
+          <div className="fixed inset-0 z-70 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.95, opacity: 0 }}
+              className={`w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 rounded-3xl border shadow-2xl ${
+                isDarkMode ? 'bg-[#0B231B] border-[#1E4336] text-white' : 'bg-white border-gray-200 text-gray-900'
+              }`}
+            >
+              <div className="flex items-center justify-between pb-3 border-b border-gray-200 dark:border-[#1E4336] mb-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold">
+                      {selectedActivityDetail.activity_id || 'ACT-DETAILS'}
+                    </span>
+                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
+                      selectedActivityDetail.status === 'Approved' ? 'bg-emerald-500/10 text-emerald-500' :
+                      selectedActivityDetail.status === 'Rejected' ? 'bg-rose-500/10 text-rose-500' :
+                      'bg-amber-500/10 text-amber-500'
+                    }`}>
+                      {selectedActivityDetail.status || 'Pending'}
+                    </span>
+                  </div>
+                  <h3 className="text-base font-bold font-['Outfit'] mt-1">
+                    {selectedActivityDetail.activity_name || 'Activity Submission'}
+                  </h3>
+                </div>
+                <button
+                  onClick={() => setSelectedActivityDetail(null)}
+                  className="p-1.5 rounded-xl hover:bg-gray-100 dark:hover:bg-[#1E4336] text-gray-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-4 text-xs">
+                {/* Photo Evidence if present */}
+                {selectedActivityDetail.photo_url && (
+                  <div className="rounded-2xl overflow-hidden border border-gray-200 dark:border-[#1E4336] max-h-56 bg-black/5">
+                    <img
+                      src={selectedActivityDetail.photo_url}
+                      alt="Activity proof"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
+
+                {/* Grid Info */}
+                <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-gray-50 dark:bg-[#071B15] border border-gray-200 dark:border-[#1E4336]">
+                  <div>
+                    <span className="text-[10px] text-gray-400 uppercase tracking-wider block">Category</span>
+                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                      {selectedActivityDetail.category_name || selectedActivityDetail.category_id || 'General'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-gray-400 uppercase tracking-wider block">Eco Points</span>
+                    <span className="font-bold text-amber-500">
+                      +{selectedActivityDetail.points_awarded ?? 0} pts
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-gray-400 uppercase tracking-wider block">Quantity</span>
+                    <span className="font-semibold">
+                      {selectedActivityDetail.quantity || 0} {selectedActivityDetail.unit || 'units'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-gray-400 uppercase tracking-wider block">Submission Date</span>
+                    <span className="font-semibold">
+                      {selectedActivityDetail.created_at || selectedActivityDetail.activity_date
+                        ? new Date(selectedActivityDetail.created_at || selectedActivityDetail.activity_date).toLocaleDateString()
+                        : 'N/A'}
+                    </span>
+                  </div>
+                  {selectedActivityDetail.location && (
+                    <div className="col-span-2">
+                      <span className="text-[10px] text-gray-400 uppercase tracking-wider block">Location</span>
+                      <span className="font-semibold">{selectedActivityDetail.location}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Statement / Description */}
+                <div>
+                  <span className="text-[10px] text-gray-400 uppercase tracking-wider block mb-1">Description / Statement</span>
+                  <div className="p-3 rounded-xl bg-gray-50 dark:bg-[#071B15] border border-gray-200 dark:border-[#1E4336] leading-relaxed">
+                    {selectedActivityDetail.statement || selectedActivityDetail.description || 'No description provided.'}
+                  </div>
+                </div>
+
+                {/* Admin Note if present */}
+                {selectedActivityDetail.admin_note && (
+                  <div>
+                    <span className="text-[10px] text-gray-400 uppercase tracking-wider block mb-1">Administrator Note</span>
+                    <div className="p-3 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                      {selectedActivityDetail.admin_note}
+                    </div>
+                  </div>
+                )}
+
+                {/* Rejection Reason if present */}
+                {selectedActivityDetail.rejection_reason && (
+                  <div>
+                    <span className="text-[10px] text-rose-400 uppercase tracking-wider block mb-1">Rejection Reason</span>
+                    <div className="p-3 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                      {selectedActivityDetail.rejection_reason}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-6 flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() => setSelectedActivityDetail(null)}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Close
                 </button>
               </div>
             </motion.div>

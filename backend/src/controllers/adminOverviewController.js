@@ -83,7 +83,7 @@ export async function getAdminOverview(req, res) {
       `SELECT COALESCE(SUM(CAST(a.quantity AS DECIMAL(10,2))), 0) as total
        FROM activities a
        WHERE a.status = 'Approved'
-         AND a.category_id = 'waste-recycling'
+         AND (a.category_id = 'waste-recycling' OR a.category_name = 'Waste & Recycling')
          AND ${dateCond.currentClause}`,
       dateCond.currentParams
     );
@@ -91,7 +91,7 @@ export async function getAdminOverview(req, res) {
       `SELECT COALESCE(SUM(CAST(a.quantity AS DECIMAL(10,2))), 0) as total
        FROM activities a
        WHERE a.status = 'Approved'
-         AND a.category_id = 'waste-recycling'
+         AND (a.category_id = 'waste-recycling' OR a.category_name = 'Waste & Recycling')
          AND ${dateCond.prevClause}`,
       dateCond.prevParams
     );
@@ -103,7 +103,7 @@ export async function getAdminOverview(req, res) {
       `SELECT COALESCE(SUM(CAST(a.quantity AS DECIMAL(10,2))), 0) as total
        FROM activities a
        WHERE a.status = 'Approved'
-         AND a.category_id = 'tree-planting'
+         AND (a.category_id = 'tree-planting' OR a.category_name = 'Tree Planting & Biodiversity')
          AND ${dateCond.currentClause}`,
       dateCond.currentParams
     );
@@ -111,7 +111,7 @@ export async function getAdminOverview(req, res) {
       `SELECT COALESCE(SUM(CAST(a.quantity AS DECIMAL(10,2))), 0) as total
        FROM activities a
        WHERE a.status = 'Approved'
-         AND a.category_id = 'tree-planting'
+         AND (a.category_id = 'tree-planting' OR a.category_name = 'Tree Planting & Biodiversity')
          AND ${dateCond.prevClause}`,
       dateCond.prevParams
     );
@@ -164,8 +164,8 @@ export async function getAdminOverview(req, res) {
         COUNT(*) as total_acts,
         SUM(CASE WHEN a.status IN ('Pending', 'Under Review') THEN 1 ELSE 0 END) as pending_acts,
         SUM(CASE WHEN a.status = 'Approved' THEN 1 ELSE 0 END) as approved_acts,
-        SUM(CASE WHEN a.status = 'Approved' AND a.category_id = 'waste-recycling' THEN CAST(a.quantity AS DECIMAL(10,2)) ELSE 0 END) as lifetime_waste,
-        SUM(CASE WHEN a.status = 'Approved' AND a.category_id = 'tree-planting' THEN CAST(a.quantity AS DECIMAL(10,2)) ELSE 0 END) as lifetime_trees,
+        SUM(CASE WHEN a.status = 'Approved' AND (a.category_id = 'waste-recycling' OR a.category_name = 'Waste & Recycling') THEN CAST(a.quantity AS DECIMAL(10,2)) ELSE 0 END) as lifetime_waste,
+        SUM(CASE WHEN a.status = 'Approved' AND (a.category_id = 'tree-planting' OR a.category_name = 'Tree Planting & Biodiversity') THEN CAST(a.quantity AS DECIMAL(10,2)) ELSE 0 END) as lifetime_trees,
         SUM(CASE WHEN a.status = 'Approved' AND (a.unit LIKE '%litre%' OR a.unit LIKE '%L%' OR a.activity_name LIKE '%water%') THEN CAST(a.quantity AS DECIMAL(10,2)) ELSE 0 END) as lifetime_water,
         SUM(CASE WHEN a.status = 'Approved' AND (a.unit LIKE '%kWh%' OR a.activity_name LIKE '%light%' OR a.activity_name LIKE '%energy%') THEN CAST(a.quantity AS DECIMAL(10,2)) ELSE 0 END) as lifetime_energy
       FROM activities a
@@ -173,7 +173,7 @@ export async function getAdminOverview(req, res) {
 
     // Fetch waste activities to compute overall recycling rate and material breakdown
     const [wasteRows] = await pool.query(
-      `SELECT activity_name, quantity, status FROM activities WHERE category_id = 'waste-recycling'`
+      `SELECT activity_name, quantity, status FROM activities WHERE (category_id = 'waste-recycling' OR category_name = 'Waste & Recycling')`
     );
 
     const streams = [
@@ -191,7 +191,7 @@ export async function getAdminOverview(req, res) {
       const matched = wasteRows.filter(s.filter);
       const rec = matched.reduce((acc, r) => acc + (parseFloat(r.quantity) || 0), 0);
       const ver = matched.filter(r => r.status === 'Approved').reduce((acc, r) => acc + (parseFloat(r.quantity) || 0), 0);
-      const rate = rec > 0 ? Math.round((ver / rec) * 100) : (ver > 0 ? 100 : (wasteRows.length === 0 ? 0 : 75));
+      const rate = rec > 0 ? Math.round((ver / rec) * 100) : (ver > 0 ? 100 : 0);
       totalWasteRec += rec;
       totalWasteVer += ver;
       return {
@@ -205,7 +205,7 @@ export async function getAdminOverview(req, res) {
 
     const overallRecyclingRate = totalWasteRec > 0
       ? Math.round((totalWasteVer / totalWasteRec) * 100)
-      : (totalWasteVer > 0 ? 100 : (wasteRows.length === 0 ? 0 : 76));
+      : (totalWasteVer > 0 ? 100 : 0);
 
     const calcTrend = (cur, prev) => {
       if (prev > 0) {
@@ -305,10 +305,10 @@ export async function getEnvironmentalImpact(req, res) {
 
     if (metric === 'Waste Recycled') {
       unit = 'kg';
-      whereClause += ` AND a.category_id = 'waste-recycling'`;
+      whereClause += ` AND (a.category_id = 'waste-recycling' OR a.category_name = 'Waste & Recycling')`;
     } else if (metric === 'Trees Planted') {
       unit = 'trees';
-      whereClause += ` AND a.category_id = 'tree-planting'`;
+      whereClause += ` AND (a.category_id = 'tree-planting' OR a.category_name = 'Tree Planting & Biodiversity')`;
     } else if (metric === 'Water Conserved') {
       unit = 'L';
       whereClause += ` AND (a.unit LIKE '%litre%' OR a.unit LIKE '%L%' OR a.activity_name LIKE '%water%')`;
@@ -323,9 +323,9 @@ export async function getEnvironmentalImpact(req, res) {
       // Documented calculation expression based on category
       valExpr = `COALESCE(SUM(
         CASE
-          WHEN a.category_id = 'waste-recycling' THEN CAST(a.quantity AS DECIMAL(10,2)) * 1.85
-          WHEN a.category_id = 'tree-planting' THEN CAST(a.quantity AS DECIMAL(10,2)) * 21.77
-          WHEN a.category_id = 'sustainable-transport' THEN CAST(a.quantity AS DECIMAL(10,2)) * 0.171
+          WHEN (a.category_id = 'waste-recycling' OR a.category_name = 'Waste & Recycling') THEN CAST(a.quantity AS DECIMAL(10,2)) * 1.85
+          WHEN (a.category_id = 'tree-planting' OR a.category_name = 'Tree Planting & Biodiversity') THEN CAST(a.quantity AS DECIMAL(10,2)) * 21.77
+          WHEN (a.category_id = 'sustainable-transport' OR a.category_name = 'Sustainable Transport') THEN CAST(a.quantity AS DECIMAL(10,2)) * 0.171
           WHEN a.unit LIKE '%kWh%' OR a.activity_name LIKE '%light%' OR a.activity_name LIKE '%energy%' THEN CAST(a.quantity AS DECIMAL(10,2)) * 0.82
           WHEN a.unit LIKE '%litre%' OR a.unit LIKE '%L%' OR a.activity_name LIKE '%water%' THEN CAST(a.quantity AS DECIMAL(10,2)) * 0.000376
           ELSE 0
