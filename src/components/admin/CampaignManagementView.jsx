@@ -1160,7 +1160,7 @@ export default function CampaignManagementView({ isDarkMode = false }) {
                   {drawerLoading ? (
                     <div className="text-xs text-gray-400 py-4 text-center">Loading participants from MySQL...</div>
                   ) : campaignParticipants.length === 0 ? (
-                    <div className="text-xs text-gray-400 py-3 text-center">No students registered yet.</div>
+                    <div className="text-xs text-gray-400 py-3 text-center">No student participation records yet.</div>
                   ) : (
                     <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                       {campaignParticipants.map((p) => (

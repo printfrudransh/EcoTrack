@@ -13,6 +13,7 @@ export async function register(req, res) {
     const confirmPassword = req.body.confirmPassword;
     const college = (req.body.college || req.body.institution || '').trim();
     const department = (req.body.department || '').trim();
+    const studentId = (req.body.studentId || req.body.student_id || '').trim();
 
     // 1. Validation of required fields
     if (!fullName) {
@@ -100,9 +101,9 @@ export async function register(req, res) {
 
     // 4. Insert user into MySQL with default role 'student' (users cannot choose role)
     await pool.query(
-      `INSERT INTO users (full_name, email, password_hash, college, department, role)
-       VALUES (?, ?, ?, ?, ?, 'student')`,
-      [fullName, email, passwordHash, college, department || null]
+      `INSERT INTO users (full_name, email, password_hash, college, department, student_id, role)
+       VALUES (?, ?, ?, ?, ?, ?, 'student')`,
+      [fullName, email, passwordHash, college, department || null, studentId || null]
     );
 
     return res.status(201).json({
@@ -253,7 +254,7 @@ export async function getLeaderboard(req, res) {
     const [rows] = await pool.query(`
       SELECT
         u.user_id,
-        COALESCE(u.student_id, CONCAT('1BM23CS0', LPAD(u.user_id, 2, '0'))) as student_id,
+        u.student_id as student_id,
         u.full_name,
         u.email,
         u.college,

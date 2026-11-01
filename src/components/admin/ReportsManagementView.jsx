@@ -920,9 +920,11 @@ export default function ReportsManagementView({ isDarkMode = false }) {
                       <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center mb-3">
                         <AlertTriangle className="w-7 h-7" />
                       </div>
-                      <h3 className="font-bold text-sm text-gray-900 dark:text-white">No reports found</h3>
+                      <h3 className="font-bold text-sm text-gray-900 dark:text-white">
+                        {reports.length === 0 ? 'No environmental reports have been submitted yet.' : 'No reports found'}
+                      </h3>
                       <p className="text-xs text-gray-400 mt-1">
-                        There are currently no environmental reports matching your selected filters.
+                        {reports.length === 0 ? 'Submitted student environmental incident reports will appear here for review.' : 'There are currently no environmental reports matching your selected filters.'}
                       </p>
                     </div>
                   </td>

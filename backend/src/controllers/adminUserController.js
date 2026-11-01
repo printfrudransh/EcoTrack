@@ -150,7 +150,7 @@ export async function getAdminUsers(req, res) {
     const selectQuery = `
       SELECT
         u.user_id,
-        COALESCE(u.student_id, CONCAT('1BM23CS0', LPAD(u.user_id, 2, '0'))) as student_id,
+        u.student_id as student_id,
         u.full_name,
         u.email,
         u.college,
@@ -198,7 +198,7 @@ export async function getUserProfile(req, res) {
     const [users] = await pool.query(`
       SELECT
         u.user_id,
-        COALESCE(u.student_id, CONCAT('1BM23CS0', LPAD(u.user_id, 2, '0'))) as student_id,
+        u.student_id as student_id,
         u.full_name,
         u.email,
         u.college,

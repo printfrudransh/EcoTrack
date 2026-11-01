@@ -112,7 +112,7 @@ export async function getPointsOverview(req, res) {
     const [topContributors] = await pool.query(`
       SELECT
         u.user_id,
-        COALESCE(u.student_id, CONCAT('1BM23CS0', LPAD(u.user_id, 2, '0'))) as student_id,
+        u.student_id as student_id,
         u.full_name,
         u.department,
         COALESCE(SUM(pt.points_delta), 0) as balance,
@@ -588,7 +588,7 @@ export async function getPointsTransactions(req, res) {
       SELECT
         pt.transaction_id,
         pt.user_id,
-        COALESCE(u.student_id, CONCAT('1BM23CS0', LPAD(u.user_id, 2, '0'))) as student_id,
+        u.student_id as student_id,
         u.full_name as student_name,
         u.department,
         pt.transaction_type,
@@ -751,7 +751,7 @@ export async function getAdminLeaderboard(req, res) {
     const query = `
       SELECT
         u.user_id,
-        COALESCE(u.student_id, CONCAT('1BM23CS0', LPAD(u.user_id, 2, '0'))) as student_id,
+        u.student_id as student_id,
         u.full_name,
         u.department,
         u.college,
@@ -1075,7 +1075,7 @@ export async function getLeaderboardStudents(req, res) {
     const studentQuery = `
       SELECT
         u.user_id,
-        COALESCE(u.student_id, CONCAT('1BM23CS0', LPAD(u.user_id, 2, '0'))) as student_id,
+        u.student_id as student_id,
         u.full_name,
         u.department,
         u.college,

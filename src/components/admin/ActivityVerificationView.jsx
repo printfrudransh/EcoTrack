@@ -867,9 +867,11 @@ export default function ActivityVerificationView({ isDarkMode = false }) {
                       <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center mb-3">
                         <ClipboardCheck className="w-7 h-7" />
                       </div>
-                      <h3 className="font-bold text-sm text-gray-900 dark:text-white">No submissions found</h3>
+                      <h3 className="font-bold text-sm text-gray-900 dark:text-white">
+                        {activities.length === 0 ? 'No activity submissions available.' : 'No submissions found'}
+                      </h3>
                       <p className="text-xs text-gray-400 mt-1">
-                        There are currently no student activities matching your selected filters.
+                        {activities.length === 0 ? 'Logged student activities will appear here for verification.' : 'There are currently no student activities matching your selected filters.'}
                       </p>
                     </div>
                   </td>
@@ -921,7 +923,7 @@ export default function ActivityVerificationView({ isDarkMode = false }) {
                               {act.student_name || `Student #${act.user_id}`}
                             </span>
                             <span className="text-[10px] text-[#728078] dark:text-gray-400 block mt-0.5">
-                              {`1BM23CS${String(act.user_id).padStart(3, '0')}`} &bull; {act.department || 'CSE'}
+                              {act.student_id ? `${act.student_id} • ` : ''}{act.department || 'General'}
                             </span>
                           </div>
                         </div>
@@ -1093,7 +1095,7 @@ export default function ActivityVerificationView({ isDarkMode = false }) {
                         {activeDrawerActivity.student_name || `User #${activeDrawerActivity.user_id}`}
                       </h3>
                       <p className="text-xs text-gray-500 dark:text-gray-400">
-                        {`1BM23CS${String(activeDrawerActivity.user_id).padStart(3, '0')}`} &bull; {activeDrawerActivity.department || 'Computer Science'}
+                        {activeDrawerActivity.student_id ? `${activeDrawerActivity.student_id} • ` : ''}{activeDrawerActivity.department || 'General'}
                       </p>
                       <p className="text-[11px] text-gray-400 mt-0.5">
                         {activeDrawerActivity.student_email || 'student@ecotrack.demo'}

@@ -226,7 +226,7 @@ export async function getAdminOverview(req, res) {
       stats: {
         totalStudents: {
           value: totalStudents,
-          trend: calcTrend(totalStudents, Math.max(1, totalStudents - 1)),
+          trend: totalStudents > 1 ? calcTrend(totalStudents, totalStudents - 1) : null,
         },
         totalActivities: {
           value: totalActivities,

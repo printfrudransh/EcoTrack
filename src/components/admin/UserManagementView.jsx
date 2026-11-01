@@ -673,8 +673,16 @@ export default function UserManagementView({ isDarkMode = false }) {
                   <td colSpan={9} className="py-12 text-center text-gray-400">
                     <div className="flex flex-col items-center gap-2">
                       <Users className="w-8 h-8 text-gray-300 dark:text-gray-600" />
-                      <span className="font-semibold text-sm">No student records match this criteria.</span>
-                      <p className="text-xs text-gray-500">Try clearing filters or search term.</p>
+                      <span className="font-semibold text-sm">
+                        {(!searchTerm && deptFilter === 'All' && statusFilter === 'All')
+                          ? 'No students have registered yet.'
+                          : 'No student records match this criteria.'}
+                      </span>
+                      <p className="text-xs text-gray-500">
+                        {(!searchTerm && deptFilter === 'All' && statusFilter === 'All')
+                          ? 'Newly registered students will appear here automatically.'
+                          : 'Try clearing filters or search term.'}
+                      </p>
                     </div>
                   </td>
                 </tr>
@@ -698,7 +706,7 @@ export default function UserManagementView({ isDarkMode = false }) {
                     >
                       {/* Student ID (USN) */}
                       <td className="py-3.5 px-4 font-mono font-bold text-gray-500 dark:text-gray-400">
-                        {u.student_id || `1BM23CS0${String(u.user_id).padStart(2, '0')}`}
+                        {u.student_id || '-'}
                       </td>
 
                       {/* Student Avatar & Name */}

@@ -112,7 +112,7 @@ export default function LeaderboardPlaceholder({ user, isDarkMode = false, onNav
           <h3 className={`text-xl font-bold font-['Outfit'] mb-2 ${
             isDarkMode ? 'text-white' : 'text-[#0F392B]'
           }`}>
-            No leaderboard rankings yet
+            No student rankings available yet.
           </h3>
           <p className="text-sm text-gray-400 max-w-md mx-auto mb-6">
             Earn Eco Points by logging approved sustainability activities to rank on the campus leaderboard!

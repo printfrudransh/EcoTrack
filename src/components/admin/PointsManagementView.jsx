@@ -1232,7 +1232,7 @@ export default function PointsManagementView({ isDarkMode = false }) {
                     ) : lbStudents.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="py-12 text-center text-gray-400">
-                          No student records with points found for the selected period.
+                          No student rankings available yet.
                         </td>
                       </tr>
                     ) : (
@@ -1529,7 +1529,9 @@ export default function PointsManagementView({ isDarkMode = false }) {
                     </tr>
                   ) : transactions.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-12 text-center text-gray-400">No ledger transactions found.</td>
+                      <td colSpan={8} className="py-12 text-center text-gray-400">
+                        No points have been awarded yet.
+                      </td>
                     </tr>
                   ) : (
                     transactions.map(t => (

@@ -263,12 +263,7 @@ export async function initializeDatabase() {
       console.log('[MySQL] Added account_status and administration fields to users table.');
     }
 
-    // Populate student_id for existing students if not set
-    await connection.query(`
-      UPDATE users
-      SET student_id = CONCAT('1BM23CS0', LPAD(user_id, 2, '0'))
-      WHERE role = 'student' AND (student_id IS NULL OR student_id = '');
-    `);
+
 
     // 11. User Account History Table
     await connection.query(`
@@ -531,21 +526,7 @@ export async function initializeDatabase() {
 
 
 
-    // Seed initial admin audit logs if empty
-    const [auditRows] = await connection.query(`SELECT COUNT(*) as count FROM admin_audit_logs`);
-    if (auditRows[0].count === 0 && adminUserId) {
-      await connection.query(`
-        INSERT INTO admin_audit_logs (admin_id, action_type, target_type, target_id, description, created_at)
-        VALUES
-        (?, 'APPROVE_ACTIVITY', 'activity', 'A#2', 'Approved activity – Planted a sapling (by Admin)', DATE_SUB(NOW(), INTERVAL 10 MINUTE)),
-        (?, 'UPDATE_CAMPAIGN', 'campaign', 'camp-cleanup-2026', 'Updated campaign – "Campus Cleanup Drive"', DATE_SUB(NOW(), INTERVAL 25 MINUTE)),
-        (?, 'ADJUST_POINTS', 'points', 'S#7', 'Added points (+50) to Student ID #7 (Maya Patel)', DATE_SUB(NOW(), INTERVAL 1 HOUR)),
-        (?, 'RESOLVE_REPORT', 'report', 'R#2', 'Resolved report – Overflowing bin near chemistry labs', DATE_SUB(NOW(), INTERVAL 2 HOUR)),
-        (?, 'APPROVE_ACTIVITY', 'activity', 'A#5', 'Approved activity – Planted Native Sapling', DATE_SUB(NOW(), INTERVAL 4 HOUR)),
-        (?, 'RESOLVE_REPORT', 'report', 'R#3', 'Resolved report – Facilities dispatched 2 extra bins and cleaned walkway', DATE_SUB(NOW(), INTERVAL 6 HOUR))
-      `, [adminUserId, adminUserId, adminUserId, adminUserId, adminUserId, adminUserId]);
-      console.log('[MySQL] Seeded initial admin audit logs.');
-    }
+
 
     connection.release();
 
