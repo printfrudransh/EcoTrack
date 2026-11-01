@@ -34,106 +34,342 @@ function buildCommonFilters(query) {
 // =========================================================================
 export async function getWasteAnalytics(req, res) {
   try {
-    const { whereClause, params } = buildCommonFilters(req.query);
+    const {
+      period = 'Monthly',
+      startDate,
+      endDate,
+      department,
+      campaignId,
+      wasteCategory,
+      activityType,
+    } = req.query;
 
-    // Summary KPIs:
-    // Total waste recorded across all waste-recycling activities (pending + approved)
-    const [recordedRows] = await pool.query(`
+    const conditions = [];
+    const params = [];
+
+    // Date / Period filters
+    if (startDate && endDate) {
+      conditions.push(`DATE(a.activity_date) >= ? AND DATE(a.activity_date) <= ?`);
+      params.push(startDate, endDate);
+    } else if (startDate) {
+      conditions.push(`DATE(a.activity_date) >= ?`);
+      params.push(startDate);
+    } else if (endDate) {
+      conditions.push(`DATE(a.activity_date) <= ?`);
+      params.push(endDate);
+    } else if (period === 'Daily') {
+      conditions.push(`(DATE(a.activity_date) = CURDATE() OR DATE(a.created_at) = CURDATE())`);
+    } else if (period === 'Weekly') {
+      conditions.push(`a.created_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)`);
+    } else if (period === 'Monthly') {
+      conditions.push(`a.created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)`);
+    } else if (period === 'Yearly') {
+      conditions.push(`a.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 YEAR)`);
+    }
+
+    if (department && department !== 'All' && department !== 'All Departments') {
+      conditions.push(`u.department = ?`);
+      params.push(department);
+    }
+
+    if (campaignId && campaignId !== 'All') {
+      conditions.push(`a.campaign_id = ?`);
+      params.push(campaignId);
+    }
+
+    if (wasteCategory && wasteCategory !== 'All' && wasteCategory !== 'All Categories') {
+      conditions.push(`(
+        a.waste_category = ? OR
+        a.activity_name LIKE ? OR
+        a.statement LIKE ?
+      )`);
+      params.push(wasteCategory, `%${wasteCategory}%`, `%${wasteCategory}%`);
+    }
+
+    if (activityType && activityType !== 'All' && activityType !== 'All Types') {
+      conditions.push(`(
+        a.waste_activity_type = ? OR
+        a.activity_name LIKE ? OR
+        a.statement LIKE ?
+      )`);
+      params.push(activityType, `%${activityType}%`, `%${activityType}%`);
+    }
+
+    const whereClause = conditions.length > 0 ? ` AND ${conditions.join(' AND ')}` : '';
+
+    // Standardized SQL snippet for weight in kilograms (converts g/grams to kg)
+    const sqlKgExpr = `
+      CASE
+        WHEN LOWER(COALESCE(a.unit, '')) IN ('g', 'gram', 'grams') THEN CAST(a.quantity AS DECIMAL(10,3)) / 1000.0
+        ELSE CAST(a.quantity AS DECIMAL(10,3))
+      END
+    `;
+
+    // Normalized SQL snippet for waste category
+    const sqlWasteCategoryExpr = `
+      CASE
+        WHEN a.waste_category IS NOT NULL AND a.waste_category != '' THEN a.waste_category
+        WHEN LOWER(a.activity_name) LIKE '%plastic%' OR LOWER(a.statement) LIKE '%plastic%' OR LOWER(a.statement) LIKE '%pet%' THEN 'Plastic'
+        WHEN LOWER(a.activity_name) LIKE '%glass%' OR LOWER(a.statement) LIKE '%glass%' OR LOWER(a.statement) LIKE '%bottle%' THEN 'Glass'
+        WHEN LOWER(a.activity_name) LIKE '%paper%' OR LOWER(a.statement) LIKE '%paper%' OR LOWER(a.statement) LIKE '%cardboard%' THEN 'Paper'
+        WHEN LOWER(a.activity_name) LIKE '%metal%' OR LOWER(a.statement) LIKE '%metal%' OR LOWER(a.statement) LIKE '%tin%' OR LOWER(a.statement) LIKE '%can%' THEN 'Metal'
+        WHEN LOWER(a.activity_name) LIKE '%e-waste%' OR LOWER(a.activity_name) LIKE '%electronic%' OR LOWER(a.statement) LIKE '%e-waste%' THEN 'E-waste'
+        ELSE 'Plastic'
+      END
+    `;
+
+    // Normalized SQL snippet for waste activity type
+    const sqlActivityTypeExpr = `
+      CASE
+        WHEN LOWER(COALESCE(a.waste_activity_type, '')) IN ('waste collected', 'collected') THEN 'Waste Collected'
+        WHEN LOWER(COALESCE(a.waste_activity_type, '')) IN ('waste segregated', 'segregated') THEN 'Waste Segregated'
+        WHEN LOWER(COALESCE(a.waste_activity_type, '')) IN ('waste sent for recycling', 'recycling', 'recycled') THEN 'Waste Sent for Recycling'
+        WHEN a.waste_activity_type IS NOT NULL AND a.waste_activity_type != '' THEN a.waste_activity_type
+        WHEN LOWER(a.activity_name) LIKE '%recycl%' OR LOWER(a.statement) LIKE '%recycl%' THEN 'Waste Sent for Recycling'
+        WHEN LOWER(a.activity_name) LIKE '%segregat%' OR LOWER(a.statement) LIKE '%segregat%' THEN 'Waste Segregated'
+        WHEN LOWER(a.activity_name) LIKE '%collect%' OR LOWER(a.statement) LIKE '%collect%' THEN 'Waste Collected'
+        ELSE 'Waste Sent for Recycling'
+      END
+    `;
+
+    // 1. KPI Aggregations (Approved vs Pending, collected, segregated, recycled)
+    const [kpiRows] = await pool.query(`
       SELECT
-        COALESCE(SUM(CAST(a.quantity AS DECIMAL(10,2))), 0) as totalRecorded,
-        COUNT(*) as totalActivities
+        COUNT(CASE WHEN a.status = 'Approved' THEN 1 END) AS totalApprovedActivities,
+        COUNT(CASE WHEN a.status IN ('Pending', 'Under Review') THEN 1 END) AS pendingActivities,
+        COUNT(DISTINCT CASE WHEN a.status = 'Approved' THEN a.user_id END) AS participatingStudents,
+        COALESCE(SUM(CASE WHEN a.status = 'Approved' AND LOWER(${sqlActivityTypeExpr}) = 'waste collected' THEN (${sqlKgExpr}) ELSE 0 END), 0) AS totalCollectedKg,
+        COALESCE(SUM(CASE WHEN a.status = 'Approved' AND LOWER(${sqlActivityTypeExpr}) = 'waste segregated' THEN (${sqlKgExpr}) ELSE 0 END), 0) AS totalSegregatedKg,
+        COALESCE(SUM(CASE WHEN a.status = 'Approved' AND LOWER(${sqlActivityTypeExpr}) = 'waste sent for recycling' THEN (${sqlKgExpr}) ELSE 0 END), 0) AS totalRecycledKg,
+        COALESCE(SUM(CASE WHEN a.status = 'Approved' THEN (${sqlKgExpr}) ELSE 0 END), 0) AS totalRecordedApprovedKg
       FROM activities a
       JOIN users u ON a.user_id = u.user_id
       WHERE a.category_id = 'waste-recycling' ${whereClause}
     `, params);
 
-    // Total waste verified recycled (approved only)
-    const [recycledRows] = await pool.query(`
+    const kpiData = kpiRows[0] || {};
+    const totalApprovedActivities = parseInt(kpiData.totalApprovedActivities || 0, 10);
+    const pendingActivities = parseInt(kpiData.pendingActivities || 0, 10);
+    const participatingStudents = parseInt(kpiData.participatingStudents || 0, 10);
+    const totalCollectedKg = Math.round(parseFloat(kpiData.totalCollectedKg || 0) * 100) / 100;
+    const totalSegregatedKg = Math.round(parseFloat(kpiData.totalSegregatedKg || 0) * 100) / 100;
+    const totalRecycledKg = Math.round(parseFloat(kpiData.totalRecycledKg || 0) * 100) / 100;
+    const totalRecordedApprovedKg = Math.round(parseFloat(kpiData.totalRecordedApprovedKg || 0) * 100) / 100;
+
+    // 2. Category Distribution by 3 Metrics (Collected, Segregated, Sent for Recycling)
+    const [categoryMetricRows] = await pool.query(`
       SELECT
-        COALESCE(SUM(CAST(a.quantity AS DECIMAL(10,2))), 0) as totalRecycled,
-        COUNT(*) as approvedActivities
+        (${sqlWasteCategoryExpr}) AS catName,
+        (${sqlActivityTypeExpr}) AS actTypeName,
+        COALESCE(SUM(${sqlKgExpr}), 0) AS quantityKg,
+        COUNT(*) AS actCount,
+        COUNT(DISTINCT a.user_id) AS studentCount
       FROM activities a
       JOIN users u ON a.user_id = u.user_id
       WHERE a.category_id = 'waste-recycling' AND a.status = 'Approved' ${whereClause}
+      GROUP BY (${sqlWasteCategoryExpr}), (${sqlActivityTypeExpr})
     `, params);
 
-    // Pending waste activities
-    const [pendingRows] = await pool.query(`
-      SELECT COUNT(*) as pendingActivities
-      FROM activities a
-      JOIN users u ON a.user_id = u.user_id
-      WHERE a.category_id = 'waste-recycling' AND a.status IN ('Pending', 'Under Review') ${whereClause}
-    `, params);
+    const standardCategories = ['Plastic', 'Glass', 'Paper', 'Metal', 'E-waste'];
+    const categoryColors = {
+      'Plastic': '#10B981',
+      'Glass': '#06B6D4',
+      'Paper': '#F59E0B',
+      'Metal': '#6366F1',
+      'E-waste': '#EC4899',
+    };
 
-    const totalRecordedKg = parseFloat(recordedRows[0]?.totalRecorded || 0);
-    const totalRecycledKg = parseFloat(recycledRows[0]?.totalRecycled || 0);
-    const pendingActivities = pendingRows[0]?.pendingActivities || 0;
-    const approvedActivities = recycledRows[0]?.approvedActivities || 0;
+    const metricsList = ['Waste Collected', 'Waste Segregated', 'Waste Sent for Recycling'];
+    const distributionByMetric = {};
 
-    const overallRecyclingRate = totalRecordedKg > 0
-      ? Math.min(100, Math.round((totalRecycledKg / totalRecordedKg) * 100))
-      : null;
-
-    // Waste Categories: Plastic, Paper, Glass, Metal, E-waste, Organic Waste
-    const wasteCategories = [
-      { key: 'plastic', label: 'Plastic', keywords: ['plastic', 'pet', 'poly'] },
-      { key: 'paper', label: 'Paper', keywords: ['paper', 'cardboard', 'carton', 'book'] },
-      { key: 'glass', label: 'Glass', keywords: ['glass', 'bottle'] },
-      { key: 'metal', label: 'Metal', keywords: ['metal', 'aluminium', 'can', 'tin'] },
-      { key: 'e-waste', label: 'E-waste', keywords: ['e-waste', 'electronic', 'peripheral', 'cable'] },
-      { key: 'organic', label: 'Organic Waste', keywords: ['organic', 'compost', 'food', 'garden', 'leaf'] },
-    ];
-
-    // Fetch all waste activities for breakdown
-    const [allWasteActivities] = await pool.query(`
-      SELECT a.activity_name, a.statement, a.quantity, a.status, a.created_at, u.department
-      FROM activities a
-      JOIN users u ON a.user_id = u.user_id
-      WHERE a.category_id = 'waste-recycling' ${whereClause}
-    `, params);
-
-    const categoryBreakdown = wasteCategories.map(cat => {
-      const matchActs = allWasteActivities.filter(a => {
-        const text = `${a.activity_name} ${a.statement}`.toLowerCase();
-        return cat.keywords.some(kw => text.includes(kw));
+    metricsList.forEach(metricName => {
+      let metricTotal = 0;
+      const catMap = {};
+      standardCategories.forEach(c => {
+        catMap[c] = { category: c, quantity: 0, percentage: 0, activityCount: 0, studentCount: 0, color: categoryColors[c] };
       });
 
-      const recorded = matchActs.reduce((sum, a) => sum + (parseFloat(a.quantity) || 0), 0);
-      const recycled = matchActs.filter(a => a.status === 'Approved').reduce((sum, a) => sum + (parseFloat(a.quantity) || 0), 0);
-      const remaining = Math.max(0, recorded - recycled);
-      const rate = recorded > 0 ? Math.min(100, Math.round((recycled / recorded) * 100)) : null;
-      const appCount = matchActs.filter(a => a.status === 'Approved').length;
+      categoryMetricRows.forEach(r => {
+        if ((r.actTypeName || '').toLowerCase() === metricName.toLowerCase()) {
+          const cat = r.catName;
+          const qty = Math.round(parseFloat(r.quantityKg || 0) * 100) / 100;
+          metricTotal += qty;
+          if (catMap[cat]) {
+            catMap[cat].quantity += qty;
+            catMap[cat].activityCount += parseInt(r.actCount || 0, 10);
+            catMap[cat].studentCount += parseInt(r.studentCount || 0, 10);
+          }
+        }
+      });
 
-      return {
-        key: cat.key,
-        category: cat.label,
-        recorded: Math.round(recorded * 10) / 10,
-        recycled: Math.round(recycled * 10) / 10,
-        remaining: Math.round(remaining * 10) / 10,
-        rate,
-        approvedActivities: appCount,
-        unit: 'kg',
+      metricTotal = Math.round(metricTotal * 100) / 100;
+      const categoriesArray = standardCategories.map(c => {
+        const item = catMap[c];
+        const pct = metricTotal > 0 ? Math.round((item.quantity / metricTotal) * 1000) / 10 : 0;
+        return {
+          ...item,
+          quantity: Math.round(item.quantity * 100) / 100,
+          percentage: pct,
+        };
+      });
+
+      distributionByMetric[metricName] = {
+        totalQuantity: metricTotal,
+        categories: categoriesArray,
       };
     });
 
-    // Waste recycled over time (Monthly)
-    const [timeRows] = await pool.query(`
+    // 3. Waste Recycling Overview (Verified recycled breakdown by material)
+    const recycledBreakdownMap = {
+      'Plastic': 0,
+      'Glass': 0,
+      'Paper': 0,
+      'Metal': 0,
+      'E-waste': 0,
+    };
+    categoryMetricRows.forEach(r => {
+      if ((r.actTypeName || '').toLowerCase() === 'waste sent for recycling' && recycledBreakdownMap[r.catName] !== undefined) {
+        recycledBreakdownMap[r.catName] += Math.round(parseFloat(r.quantityKg || 0) * 100) / 100;
+      }
+    });
+
+    const recyclingOverview = {
+      plasticRecycledKg: Math.round(recycledBreakdownMap['Plastic'] * 100) / 100,
+      glassRecycledKg: Math.round(recycledBreakdownMap['Glass'] * 100) / 100,
+      paperRecycledKg: Math.round(recycledBreakdownMap['Paper'] * 100) / 100,
+      metalRecycledKg: Math.round(recycledBreakdownMap['Metal'] * 100) / 100,
+      ewasteRecycledKg: Math.round(recycledBreakdownMap['E-waste'] * 100) / 100,
+      totalRecycledKg: totalRecycledKg,
+    };
+
+    // 4. Waste Management Activities Over Time (Weekly 7 days, Monthly 12 months, Yearly)
+    // Weekly series: Monday to Sunday of the current week (or last 7 days)
+    const [weeklyRaw] = await pool.query(`
       SELECT
-        DATE_FORMAT(a.created_at, '%b %Y') as monthLabel,
-        COALESCE(SUM(CAST(a.quantity AS DECIMAL(10,2))), 0) as recycledKg
+        DAYNAME(a.activity_date) AS dayName,
+        DAYOFWEEK(a.activity_date) AS dayOfWeek,
+        COALESCE(SUM(CASE WHEN LOWER(${sqlActivityTypeExpr}) = 'waste collected' THEN (${sqlKgExpr}) ELSE 0 END), 0) AS collectedKg,
+        COALESCE(SUM(CASE WHEN LOWER(${sqlActivityTypeExpr}) = 'waste segregated' THEN (${sqlKgExpr}) ELSE 0 END), 0) AS segregatedKg,
+        COALESCE(SUM(CASE WHEN LOWER(${sqlActivityTypeExpr}) = 'waste sent for recycling' THEN (${sqlKgExpr}) ELSE 0 END), 0) AS recycledKg,
+        COUNT(*) AS activityCount,
+        COUNT(DISTINCT a.user_id) AS studentCount
+      FROM activities a
+      JOIN users u ON a.user_id = u.user_id
+      WHERE a.category_id = 'waste-recycling' AND a.status = 'Approved'
+        AND a.created_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)
+      GROUP BY DAYNAME(a.activity_date), DAYOFWEEK(a.activity_date)
+      ORDER BY DAYOFWEEK(a.activity_date) ASC
+    `);
+
+    const daysOrder = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const weeklyTrends = daysOrder.map(day => {
+      const match = weeklyRaw.find(r => (r.dayName || '').startsWith(day) || day.startsWith((r.dayName || '').slice(0, 3)));
+      return {
+        label: day,
+        collectedKg: match ? Math.round(parseFloat(match.collectedKg) * 10) / 10 : 0,
+        segregatedKg: match ? Math.round(parseFloat(match.segregatedKg) * 10) / 10 : 0,
+        recycledKg: match ? Math.round(parseFloat(match.recycledKg) * 10) / 10 : 0,
+        activityCount: match ? parseInt(match.activityCount, 10) : 0,
+        studentCount: match ? parseInt(match.studentCount, 10) : 0,
+      };
+    });
+
+    // Monthly series (12 months: Jan through Dec)
+    const [monthlyRaw] = await pool.query(`
+      SELECT
+        DATE_FORMAT(a.activity_date, '%b') AS monthName,
+        MONTH(a.activity_date) AS monthNum,
+        COALESCE(SUM(CASE WHEN LOWER(${sqlActivityTypeExpr}) = 'waste collected' THEN (${sqlKgExpr}) ELSE 0 END), 0) AS collectedKg,
+        COALESCE(SUM(CASE WHEN LOWER(${sqlActivityTypeExpr}) = 'waste segregated' THEN (${sqlKgExpr}) ELSE 0 END), 0) AS segregatedKg,
+        COALESCE(SUM(CASE WHEN LOWER(${sqlActivityTypeExpr}) = 'waste sent for recycling' THEN (${sqlKgExpr}) ELSE 0 END), 0) AS recycledKg,
+        COUNT(*) AS activityCount,
+        COUNT(DISTINCT a.user_id) AS studentCount
+      FROM activities a
+      JOIN users u ON a.user_id = u.user_id
+      WHERE a.category_id = 'waste-recycling' AND a.status = 'Approved'
+        AND a.created_at >= DATE_SUB(CURDATE(), INTERVAL 1 YEAR)
+      GROUP BY DATE_FORMAT(a.activity_date, '%b'), MONTH(a.activity_date)
+      ORDER BY MONTH(a.activity_date) ASC
+    `);
+
+    const monthsOrder = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const monthlyTrends = monthsOrder.map((mon, idx) => {
+      const match = monthlyRaw.find(r => r.monthNum === idx + 1 || (r.monthName || '').startsWith(mon));
+      return {
+        label: mon,
+        collectedKg: match ? Math.round(parseFloat(match.collectedKg) * 10) / 10 : 0,
+        segregatedKg: match ? Math.round(parseFloat(match.segregatedKg) * 10) / 10 : 0,
+        recycledKg: match ? Math.round(parseFloat(match.recycledKg) * 10) / 10 : 0,
+        activityCount: match ? parseInt(match.activityCount, 10) : 0,
+        studentCount: match ? parseInt(match.studentCount, 10) : 0,
+      };
+    });
+
+    // Yearly series
+    const [yearlyRaw] = await pool.query(`
+      SELECT
+        YEAR(a.activity_date) AS yearLabel,
+        COALESCE(SUM(CASE WHEN LOWER(${sqlActivityTypeExpr}) = 'waste collected' THEN (${sqlKgExpr}) ELSE 0 END), 0) AS collectedKg,
+        COALESCE(SUM(CASE WHEN LOWER(${sqlActivityTypeExpr}) = 'waste segregated' THEN (${sqlKgExpr}) ELSE 0 END), 0) AS segregatedKg,
+        COALESCE(SUM(CASE WHEN LOWER(${sqlActivityTypeExpr}) = 'waste sent for recycling' THEN (${sqlKgExpr}) ELSE 0 END), 0) AS recycledKg,
+        COUNT(*) AS activityCount,
+        COUNT(DISTINCT a.user_id) AS studentCount
+      FROM activities a
+      JOIN users u ON a.user_id = u.user_id
+      WHERE a.category_id = 'waste-recycling' AND a.status = 'Approved'
+      GROUP BY YEAR(a.activity_date)
+      ORDER BY YEAR(a.activity_date) ASC
+    `);
+
+    const currentYear = new Date().getFullYear();
+    const defaultYears = [currentYear - 2, currentYear - 1, currentYear];
+    const yearlyTrends = defaultYears.map(yr => {
+      const match = yearlyRaw.find(r => parseInt(r.yearLabel, 10) === yr);
+      return {
+        label: String(yr),
+        collectedKg: match ? Math.round(parseFloat(match.collectedKg) * 10) / 10 : 0,
+        segregatedKg: match ? Math.round(parseFloat(match.segregatedKg) * 10) / 10 : 0,
+        recycledKg: match ? Math.round(parseFloat(match.recycledKg) * 10) / 10 : 0,
+        activityCount: match ? parseInt(match.activityCount, 10) : 0,
+        studentCount: match ? parseInt(match.studentCount, 10) : 0,
+      };
+    });
+
+    // 5. Category-wise Student Participation (Unique student IDs)
+    const [participationRows] = await pool.query(`
+      SELECT
+        (${sqlWasteCategoryExpr}) AS catName,
+        COUNT(DISTINCT a.user_id) AS uniqueStudents,
+        COUNT(DISTINCT CASE WHEN LOWER(${sqlActivityTypeExpr}) = 'waste sent for recycling' THEN a.user_id END) AS recycledStudents,
+        COUNT(DISTINCT CASE WHEN LOWER(${sqlActivityTypeExpr}) = 'waste segregated' THEN a.user_id END) AS segregatedStudents,
+        COUNT(DISTINCT CASE WHEN LOWER(${sqlActivityTypeExpr}) = 'waste collected' THEN a.user_id END) AS collectedStudents,
+        COUNT(*) AS totalActivities
       FROM activities a
       JOIN users u ON a.user_id = u.user_id
       WHERE a.category_id = 'waste-recycling' AND a.status = 'Approved' ${whereClause}
-      GROUP BY DATE_FORMAT(a.created_at, '%Y-%m'), DATE_FORMAT(a.created_at, '%b %Y')
-      ORDER BY DATE_FORMAT(a.created_at, '%Y-%m') ASC
-      LIMIT 12
+      GROUP BY (${sqlWasteCategoryExpr})
     `, params);
 
-    // Department-wise recycling
+    const categoryParticipation = standardCategories.map(cat => {
+      const match = participationRows.find(r => r.catName === cat);
+      return {
+        category: cat,
+        uniqueStudents: match ? parseInt(match.uniqueStudents || 0, 10) : 0,
+        recycledStudents: match ? parseInt(match.recycledStudents || 0, 10) : 0,
+        segregatedStudents: match ? parseInt(match.segregatedStudents || 0, 10) : 0,
+        collectedStudents: match ? parseInt(match.collectedStudents || 0, 10) : 0,
+        totalActivities: match ? parseInt(match.totalActivities || 0, 10) : 0,
+        color: categoryColors[cat],
+      };
+    });
+
+    // 6. Department-wise recycling & collection
     const [deptRows] = await pool.query(`
       SELECT
         COALESCE(u.department, 'General Campus') as department,
-        COALESCE(SUM(CAST(a.quantity AS DECIMAL(10,2))), 0) as recycledKg
+        COALESCE(SUM(CASE WHEN (${sqlActivityTypeExpr}) = 'Waste sent for recycling' THEN (${sqlKgExpr}) ELSE 0 END), 0) as recycledKg,
+        COALESCE(SUM(${sqlKgExpr}), 0) as totalKg,
+        COUNT(*) as activityCount
       FROM activities a
       JOIN users u ON a.user_id = u.user_id
       WHERE a.category_id = 'waste-recycling' AND a.status = 'Approved' ${whereClause}
@@ -141,11 +377,12 @@ export async function getWasteAnalytics(req, res) {
       ORDER BY recycledKg DESC
     `, params);
 
-    // Campaign-wise recycling
+    // 7. Campaign-wise recycling
     const [campRows] = await pool.query(`
       SELECT
-        COALESCE(c.title, 'Independent Campus Recycling') as campaignName,
-        COALESCE(SUM(CAST(a.quantity AS DECIMAL(10,2))), 0) as recycledKg
+        COALESCE(c.title, 'Campus Drive') as campaignName,
+        COALESCE(SUM(CASE WHEN (${sqlActivityTypeExpr}) = 'Waste sent for recycling' THEN (${sqlKgExpr}) ELSE 0 END), 0) as recycledKg,
+        COUNT(*) as activityCount
       FROM activities a
       JOIN users u ON a.user_id = u.user_id
       LEFT JOIN campaigns c ON a.campaign_id = c.campaign_id
@@ -154,20 +391,65 @@ export async function getWasteAnalytics(req, res) {
       ORDER BY recycledKg DESC
     `, params);
 
+    // 8. Backward-compatible Category Breakdown list
+    const categoryBreakdown = standardCategories.map(cat => {
+      const match = categoryMetricRows.filter(r => r.catName === cat);
+      const rec = match.find(r => r.actTypeName === 'Waste sent for recycling');
+      const totalRecorded = match.reduce((sum, r) => sum + parseFloat(r.quantityKg || 0), 0);
+      const recycled = rec ? parseFloat(rec.quantityKg || 0) : 0;
+      const appCount = match.reduce((sum, r) => sum + parseInt(r.actCount || 0, 10), 0);
+
+      return {
+        key: cat.toLowerCase(),
+        category: cat,
+        recorded: Math.round(totalRecorded * 10) / 10,
+        recycled: Math.round(recycled * 10) / 10,
+        remaining: Math.max(0, Math.round((totalRecorded - recycled) * 10) / 10),
+        rate: totalRecorded > 0 ? Math.min(100, Math.round((recycled / totalRecorded) * 100)) : null,
+        approvedActivities: appCount,
+        unit: 'kg',
+      };
+    });
+
     return res.status(200).json({
       success: true,
       kpis: {
-        totalRecordedKg: Math.round(totalRecordedKg * 10) / 10,
-        totalRecycledKg: Math.round(totalRecycledKg * 10) / 10,
+        totalApprovedActivities,
+        totalCollectedKg,
+        totalSegregatedKg,
+        totalRecycledKg,
+        participatingStudents,
         pendingActivities,
-        approvedActivities,
-        overallRecyclingRate,
+        // Backward-compatible aliases
+        totalRecordedKg: totalRecordedApprovedKg,
+        approvedActivities: totalApprovedActivities,
+        overallRecyclingRate: (totalCollectedKg + totalSegregatedKg + totalRecycledKg) > 0
+          ? Math.round((totalRecycledKg / (totalCollectedKg + totalSegregatedKg + totalRecycledKg)) * 100)
+          : null,
       },
+      distributionByMetric,
+      recyclingOverview,
+      trends: {
+        weekly: weeklyTrends,
+        monthly: monthlyTrends,
+        yearly: yearlyTrends,
+      },
+      categoryParticipation,
       categoryBreakdown,
-      recycledOverTime: timeRows.map(r => ({ label: r.monthLabel, value: Math.round(parseFloat(r.recycledKg) * 10) / 10 })),
-      categoryDistribution: categoryBreakdown.map(c => ({ label: c.category, value: c.recycled, unit: 'kg' })),
-      departmentComparison: deptRows.map(r => ({ label: r.department, value: Math.round(parseFloat(r.recycledKg) * 10) / 10 })),
-      campaignComparison: campRows.map(r => ({ label: r.campaignName, value: Math.round(parseFloat(r.recycledKg) * 10) / 10 })),
+      categoryDistribution: standardCategories.map(c => ({
+        label: c,
+        value: recyclingOverview[`${c.toLowerCase().replace('-', '')}RecycledKg`] || 0,
+        unit: 'kg',
+        color: categoryColors[c],
+      })),
+      departmentComparison: deptRows.map(r => ({
+        label: r.department,
+        value: Math.round(parseFloat(r.recycledKg) * 10) / 10,
+      })),
+      campaignComparison: campRows.map(r => ({
+        label: r.campaignName,
+        value: Math.round(parseFloat(r.recycledKg) * 10) / 10,
+      })),
     });
   } catch (err) {
     console.error('[Analytics Error] getWasteAnalytics:', err);

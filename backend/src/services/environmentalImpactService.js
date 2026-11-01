@@ -339,7 +339,7 @@ export async function calculateActivityEnvironmentalImpacts(activity, connection
     }
 
     if (kgRecycled > 0) {
-      const wasteStream = detectWasteStream(activity.activity_name, activity.statement, activity.unit);
+      const wasteStream = activity.waste_category || detectWasteStream(activity.activity_name, activity.statement, activity.unit);
 
       impacts.push({
         student_id: studentId,

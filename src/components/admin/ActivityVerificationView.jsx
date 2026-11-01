@@ -97,6 +97,8 @@ export default function ActivityVerificationView({ isDarkMode = false }) {
   const [selectedDepartment, setSelectedDepartment] = useState('All');
   const [selectedStatus, setSelectedStatus] = useState('All');
   const [selectedDateRange, setSelectedDateRange] = useState('All Time');
+  const [selectedWasteCategory, setSelectedWasteCategory] = useState('All');
+  const [selectedWasteActivityType, setSelectedWasteActivityType] = useState('All');
 
   // Selection for bulk actions
   const [selectedIds, setSelectedIds] = useState([]);
@@ -136,6 +138,8 @@ export default function ActivityVerificationView({ isDarkMode = false }) {
           status: selectedStatus,
           search: searchTerm,
           dateRange: selectedDateRange,
+          wasteCategory: selectedWasteCategory,
+          activityType: selectedWasteActivityType,
         }),
       ]);
 
@@ -157,7 +161,7 @@ export default function ActivityVerificationView({ isDarkMode = false }) {
 
   useEffect(() => {
     loadData();
-  }, [selectedCategory, selectedDepartment, selectedStatus, selectedDateRange]);
+  }, [selectedCategory, selectedDepartment, selectedStatus, selectedDateRange, selectedWasteCategory, selectedWasteActivityType]);
 
   // Load history logs and points preview when an activity is opened in drawer
   const handleOpenDrawer = async (act) => {
@@ -686,6 +690,40 @@ export default function ActivityVerificationView({ isDarkMode = false }) {
             <option value="community-awareness">Community & Awareness</option>
           </select>
 
+          {/* Waste Category Filter */}
+          {(selectedCategory === 'All' || selectedCategory === 'waste-recycling') && (
+            <select
+              value={selectedWasteCategory}
+              onChange={(e) => setSelectedWasteCategory(e.target.value)}
+              className={`px-3 py-2 rounded-xl text-xs font-medium border focus:outline-none focus:border-emerald-500 cursor-pointer ${
+                isDarkMode ? 'bg-[#071F17] border-[#1E4336] text-gray-200' : 'bg-[#F9FAF8] border-gray-200 text-gray-700'
+              }`}
+            >
+              <option value="All">All Waste Types</option>
+              <option value="Plastic">Plastic</option>
+              <option value="Glass">Glass</option>
+              <option value="Paper">Paper</option>
+              <option value="Metal">Metal</option>
+              <option value="E-waste">E-waste</option>
+            </select>
+          )}
+
+          {/* Waste Activity Type Filter */}
+          {(selectedCategory === 'All' || selectedCategory === 'waste-recycling') && (
+            <select
+              value={selectedWasteActivityType}
+              onChange={(e) => setSelectedWasteActivityType(e.target.value)}
+              className={`px-3 py-2 rounded-xl text-xs font-medium border focus:outline-none focus:border-emerald-500 cursor-pointer ${
+                isDarkMode ? 'bg-[#071F17] border-[#1E4336] text-gray-200' : 'bg-[#F9FAF8] border-gray-200 text-gray-700'
+              }`}
+            >
+              <option value="All">All Activity Types</option>
+              <option value="Waste collected">Waste collected</option>
+              <option value="Waste segregated">Waste segregated</option>
+              <option value="Waste sent for recycling">Waste sent for recycling</option>
+            </select>
+          )}
+
           {/* Department Dropdown */}
           <select
             value={selectedDepartment}
@@ -734,13 +772,15 @@ export default function ActivityVerificationView({ isDarkMode = false }) {
           </select>
 
           {/* Clear Filters button */}
-          {(selectedCategory !== 'All' || selectedDepartment !== 'All' || selectedStatus !== 'All' || selectedDateRange !== 'All Time' || searchTerm) && (
+          {(selectedCategory !== 'All' || selectedDepartment !== 'All' || selectedStatus !== 'All' || selectedDateRange !== 'All Time' || selectedWasteCategory !== 'All' || selectedWasteActivityType !== 'All' || searchTerm) && (
             <button
               onClick={() => {
                 setSelectedCategory('All');
                 setSelectedDepartment('All');
                 setSelectedStatus('All');
                 setSelectedDateRange('All Time');
+                setSelectedWasteCategory('All');
+                setSelectedWasteActivityType('All');
                 setSearchTerm('');
               }}
               className="px-2.5 py-1.5 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg font-semibold transition-colors cursor-pointer"
@@ -936,8 +976,18 @@ export default function ActivityVerificationView({ isDarkMode = false }) {
 
                       {/* Activity Details */}
                       <td className="py-3.5 px-4 max-w-xs">
-                        <div className="font-bold text-[#172B22] dark:text-gray-100 truncate">
-                          {act.activity_name}
+                        <div className="font-bold text-[#172B22] dark:text-gray-100 truncate flex items-center gap-1.5 flex-wrap">
+                          {act.waste_category && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                              {act.waste_category}
+                            </span>
+                          )}
+                          {act.waste_activity_type && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                              {act.waste_activity_type}
+                            </span>
+                          )}
+                          <span>{act.activity_name}</span>
                         </div>
                         <div className="text-[11px] text-[#728078] dark:text-gray-400 truncate mt-0.5">
                           {act.statement || 'No description provided.'}

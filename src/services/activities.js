@@ -84,6 +84,12 @@ export async function submitActivityApi(activityData, photoFile = null) {
     if (activityData.baselineTransportMode) {
       formData.append('baselineTransportMode', activityData.baselineTransportMode);
     }
+    if (activityData.wasteCategory) {
+      formData.append('wasteCategory', activityData.wasteCategory);
+    }
+    if (activityData.wasteActivityType) {
+      formData.append('wasteActivityType', activityData.wasteActivityType);
+    }
     if (photoFile) {
       formData.append('photo', photoFile);
     }
@@ -117,6 +123,12 @@ export async function fetchAdminActivitiesApi(statusFilter = 'All', filters = {}
     }
     if (filters.category && filters.category !== 'All' && filters.category !== 'All Categories') {
       params.append('category', filters.category);
+    }
+    if (filters.wasteCategory && filters.wasteCategory !== 'All') {
+      params.append('wasteCategory', filters.wasteCategory);
+    }
+    if (filters.activityType && filters.activityType !== 'All') {
+      params.append('activityType', filters.activityType);
     }
     if (filters.department && filters.department !== 'All' && filters.department !== 'All Departments') {
       params.append('department', filters.department);

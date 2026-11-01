@@ -33,11 +33,17 @@ export default function ActivityFormPanel({
   });
   const [location, setLocation] = useState('College Campus');
   const [quantity, setQuantity] = useState('1');
-  const [unit, setUnit] = useState(category?.defaultUnit || 'items');
+  const [unit, setUnit] = useState(category?.defaultUnit || 'kg');
   const [statement, setStatement] = useState('');
+  const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
   const [photoFileName, setPhotoFileName] = useState('');
   const isTransport = category?.id === 'sustainable-transport';
+  const isWaste = category?.id === 'waste-recycling';
+  const [wasteCategory, setWasteCategory] = useState(
+    initialActivity?.wasteCategory || 'Plastic'
+  );
+  const [wasteActivityType, setWasteActivityType] = useState('Waste sent for recycling');
   const [baselineTransportMode, setBaselineTransportMode] = useState(() => {
     if (category?.id === 'sustainable-transport') {
       const actStr = (initialActivity?.name || category?.activities?.[0]?.name || '').toLowerCase();
@@ -90,7 +96,7 @@ export default function ActivityFormPanel({
       return;
     }
 
-    // Photo check if required (Tree planting and Waste & Recycling require evidence)
+    // Photo check if required (Tree planting requires evidence; Waste & Recycling evidence is optional)
     if (category.hasPhotoEvidence && category.photoRequired && !photoFile) {
       setValidationError('Photo evidence is required for this environmental category.');
       return;
@@ -99,10 +105,16 @@ export default function ActivityFormPanel({
     setIsSubmitting(true);
 
     try {
+      const activityNameToSubmit = isWaste
+        ? `${wasteCategory} - ${wasteActivityType}`
+        : selectedActivityName;
+
       const res = await submitActivityApi({
         categoryId: category.id,
         categoryName: category.title,
-        activityName: selectedActivityName,
+        activityName: activityNameToSubmit,
+        wasteCategory: isWaste ? wasteCategory : null,
+        wasteActivityType: isWaste ? wasteActivityType : null,
         statement: statement.trim(),
         quantity: String(quantity).trim(),
         unit: unit,
@@ -209,43 +221,103 @@ export default function ActivityFormPanel({
         {/* Input Fields Form */}
         <form id="activity-log-form" onSubmit={handleSubmit} className="space-y-4">
 
-          {/* Field: Activity Select */}
-          <div>
-            <label className={`block text-xs font-semibold mb-1.5 ${
-              isDarkMode ? 'text-[#CBD5E1]' : 'text-[#334155]'
-            }`}>
-              Activity
-            </label>
-            <div className="relative">
-              <select
-                value={selectedActivityName}
-                onChange={(e) => {
-                  const newName = e.target.value;
-                  setSelectedActivityName(newName);
-                  if (isTransport) {
-                    const lower = newName.toLowerCase();
-                    if (lower.includes('cycle') || lower.includes('walk') || lower.includes('motor')) {
-                      if (baselineTransportMode === 'None') setBaselineTransportMode('Petrol Car');
-                    } else {
-                      setBaselineTransportMode('None');
-                    }
-                  }
-                }}
-                className={`w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border appearance-none outline-none transition-all pr-9 font-medium ${
-                  isDarkMode
-                    ? 'bg-[#0D231C] border-[#1E4336] text-[#E2E8F0] focus:border-[#22C55E]'
-                    : 'bg-white border-gray-200 text-gray-800 focus:border-[#16A34A]'
-                }`}
-              >
-                {category?.activities?.map((act) => (
-                  <option key={act.id} value={act.name}>
-                    {act.name} (+{act.points} pts)
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          {/* Field: Activity Select or Waste Controls */}
+          {isWaste ? (
+            <div className="space-y-3.5">
+              {/* Waste Category Selector */}
+              <div>
+                <label className={`block text-xs font-semibold mb-1.5 ${
+                  isDarkMode ? 'text-[#CBD5E1]' : 'text-[#334155]'
+                }`}>
+                  Waste Category *
+                </label>
+                <div className="relative">
+                  <select
+                    value={wasteCategory}
+                    onChange={(e) => {
+                      const newCat = e.target.value;
+                      setWasteCategory(newCat);
+                      setSelectedActivityName(newCat);
+                    }}
+                    className={`w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border appearance-none outline-none transition-all pr-9 font-semibold ${
+                      isDarkMode
+                        ? 'bg-[#0D231C] border-[#1E4336] text-[#E2E8F0] focus:border-[#22C55E]'
+                        : 'bg-white border-gray-200 text-gray-800 focus:border-[#16A34A]'
+                    }`}
+                  >
+                    <option value="Plastic">Plastic (Bottles, packaging, containers, polythene)</option>
+                    <option value="Glass">Glass (Bottles, jars, intact glassware)</option>
+                    <option value="Paper">Paper (Newspapers, cardboard cartons, office paper)</option>
+                    <option value="Metal">Metal (Aluminium cans, tins, scrap metal)</option>
+                    <option value="E-waste">E-waste (Electronics, cables, batteries, hardware)</option>
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+              </div>
+
+              {/* Activity Type Selector */}
+              <div>
+                <label className={`block text-xs font-semibold mb-1.5 ${
+                  isDarkMode ? 'text-[#CBD5E1]' : 'text-[#334155]'
+                }`}>
+                  Activity Type *
+                </label>
+                <div className="relative">
+                  <select
+                    value={wasteActivityType}
+                    onChange={(e) => setWasteActivityType(e.target.value)}
+                    className={`w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border appearance-none outline-none transition-all pr-9 font-semibold ${
+                      isDarkMode
+                        ? 'bg-[#0D231C] border-[#1E4336] text-[#E2E8F0] focus:border-[#22C55E]'
+                        : 'bg-white border-gray-200 text-gray-800 focus:border-[#16A34A]'
+                    }`}
+                  >
+                    <option value="Waste collected">Waste collected (Gathered from campus grounds or bins)</option>
+                    <option value="Waste segregated">Waste segregated (Sorted into clean material streams)</option>
+                    <option value="Waste sent for recycling">Waste sent for recycling (Dispatched to certified recycler)</option>
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div>
+              <label className={`block text-xs font-semibold mb-1.5 ${
+                isDarkMode ? 'text-[#CBD5E1]' : 'text-[#334155]'
+              }`}>
+                Activity
+              </label>
+              <div className="relative">
+                <select
+                  value={selectedActivityName}
+                  onChange={(e) => {
+                    const newName = e.target.value;
+                    setSelectedActivityName(newName);
+                    if (isTransport) {
+                      const lower = newName.toLowerCase();
+                      if (lower.includes('cycle') || lower.includes('walk') || lower.includes('motor')) {
+                        if (baselineTransportMode === 'None') setBaselineTransportMode('Petrol Car');
+                      } else {
+                        setBaselineTransportMode('None');
+                      }
+                    }
+                  }}
+                  className={`w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border appearance-none outline-none transition-all pr-9 font-medium ${
+                    isDarkMode
+                      ? 'bg-[#0D231C] border-[#1E4336] text-[#E2E8F0] focus:border-[#22C55E]'
+                      : 'bg-white border-gray-200 text-gray-800 focus:border-[#16A34A]'
+                  }`}
+                >
+                  {category?.activities?.map((act) => (
+                    <option key={act.id} value={act.name}>
+                      {act.name} (+{act.points} pts)
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-4 h-4 text-gray-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            </div>
+          )}
 
           {/* Field: Date */}
           <div>
@@ -385,7 +457,7 @@ export default function ActivityFormPanel({
               <label className={`block text-xs font-semibold ${
                 isDarkMode ? 'text-[#CBD5E1]' : 'text-[#334155]'
               }`}>
-                Activity statement *
+                {isWaste ? 'Description of waste collected, segregated, or recycled *' : 'Activity statement *'}
               </label>
               <span className={`text-[11px] ${
                 statement.length > 180 ? 'text-amber-500 font-bold' : 'text-gray-400'
@@ -396,7 +468,7 @@ export default function ActivityFormPanel({
             <textarea
               value={statement}
               onChange={(e) => setStatement(e.target.value.slice(0, 200))}
-              placeholder="Briefly describe what you did, where you contributed, and any other details..."
+              placeholder={isWaste ? 'Describe the waste items, segregation method, or recycling destination...' : 'Briefly describe what you did, where you contributed, and any other details...'}
               rows={3}
               className={`w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border outline-none transition-all resize-none ${
                 isDarkMode

@@ -9,6 +9,8 @@ export default function AnalyticsFilters({
   showCampaign = true,
   showPeriod = true,
   showDateRange = true,
+  showWasteCategory = false,
+  showActivityType = false,
   departments = [
     'All',
     'Computer Science',
@@ -93,6 +95,42 @@ export default function AnalyticsFilters({
                     {dept}
                   </option>
                 ))}
+              </select>
+            </div>
+          )}
+
+          {/* Waste Category selector */}
+          {(showWasteCategory || filters.wasteCategory !== undefined) && (
+            <div className="flex items-center gap-1.5">
+              <span className="text-gray-500 dark:text-gray-400">Waste:</span>
+              <select
+                value={filters.wasteCategory || 'All'}
+                onChange={(e) => handleFieldChange('wasteCategory', e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-[#1E4336] bg-gray-50 dark:bg-[#071813] font-medium text-gray-800 dark:text-gray-200 cursor-pointer focus:outline-emerald-500"
+              >
+                <option value="All">All Categories</option>
+                <option value="Plastic">Plastic</option>
+                <option value="Glass">Glass</option>
+                <option value="Paper">Paper</option>
+                <option value="Metal">Metal</option>
+                <option value="E-waste">E-waste</option>
+              </select>
+            </div>
+          )}
+
+          {/* Activity Type selector */}
+          {(showActivityType || filters.activityType !== undefined) && (
+            <div className="flex items-center gap-1.5">
+              <span className="text-gray-500 dark:text-gray-400">Action:</span>
+              <select
+                value={filters.activityType || 'All'}
+                onChange={(e) => handleFieldChange('activityType', e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-[#1E4336] bg-gray-50 dark:bg-[#071813] font-medium text-gray-800 dark:text-gray-200 cursor-pointer focus:outline-emerald-500"
+              >
+                <option value="All">All Actions</option>
+                <option value="Waste collected">Collected</option>
+                <option value="Waste segregated">Segregated</option>
+                <option value="Waste sent for recycling">Sent for Recycling</option>
               </select>
             </div>
           )}

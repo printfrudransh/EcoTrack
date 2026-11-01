@@ -11,13 +11,18 @@ import {
 const VALID_CATEGORIES = {
   'waste-recycling': {
     title: 'Waste & Recycling',
-    photoRequired: true,
+    photoRequired: false,
     activities: {
       'Recycled plastic, paper, glass, or metal': 40,
       'Segregated wet and dry waste': 30,
       'Composted food or garden waste': 50,
       'Participated in a litter cleanup': 60,
       'Disposed of e-waste through an authorized collection point': 70,
+      'Plastic': 40,
+      'Glass': 40,
+      'Paper': 30,
+      'Metal': 45,
+      'E-waste': 60,
     },
   },
   'tree-planting': {
@@ -87,6 +92,28 @@ export async function submitActivity(req, res) {
     } = req.body;
 
     const baselineMode = (baselineTransportMode || req.body.baseline_transport_mode || '').trim() || null;
+    const rawWasteCategory = (req.body.wasteCategory || req.body.waste_category || '').trim();
+    const rawWasteActivityType = (req.body.wasteActivityType || req.body.waste_activity_type || req.body.activityType || '').trim();
+
+    let wasteCategory = null;
+    let wasteActivityType = null;
+
+    if (categoryId === 'waste-recycling') {
+      const validWasteCats = ['Plastic', 'Glass', 'Paper', 'Metal', 'E-waste'];
+      const matchedCat = validWasteCats.find(c => c.toLowerCase() === rawWasteCategory.toLowerCase()) ||
+                         validWasteCats.find(c => (activityName || '').toLowerCase().includes(c.toLowerCase()));
+      wasteCategory = matchedCat || (rawWasteCategory || 'Plastic');
+
+      const validTypes = ['Waste collected', 'Waste segregated', 'Waste sent for recycling'];
+      const matchedType = validTypes.find(t => t.toLowerCase() === rawWasteActivityType.toLowerCase()) ||
+                          (rawWasteActivityType.toLowerCase().includes('recycl') ? 'Waste sent for recycling' :
+                           rawWasteActivityType.toLowerCase().includes('segregat') ? 'Waste segregated' :
+                           rawWasteActivityType.toLowerCase().includes('collect') ? 'Waste collected' :
+                           ((activityName || '').toLowerCase().includes('recycl') ? 'Waste sent for recycling' :
+                            ((activityName || '').toLowerCase().includes('segregat') ? 'Waste segregated' :
+                             ((activityName || '').toLowerCase().includes('collect') ? 'Waste collected' : 'Waste sent for recycling'))));
+      wasteActivityType = matchedType;
+    }
 
     // 1. Validate Category
     const categoryConfig = VALID_CATEGORIES[categoryId];
@@ -128,7 +155,6 @@ export async function submitActivity(req, res) {
     const activityDate = (date || '').trim() || new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
     // 6. Photo Evidence Validation
-    // Sustainable Transport and Energy & Water do NOT require photo upload!
     let photoUrl = null;
     if (req.file) {
       photoUrl = `/uploads/activities/${req.file.filename}`;
@@ -141,18 +167,18 @@ export async function submitActivity(req, res) {
       });
     }
 
-    // Rapid duplicate submission protection (double-clicks / repeat network requests)
+    // Rapid duplicate submission protection (double-clicks / repeat network requests within 15s)
     const [recentDup] = await pool.query(`
       SELECT activity_id, status FROM activities
       WHERE user_id = ?
         AND category_id = ?
-        AND activity_name = ?
+        AND (activity_name = ? OR (waste_category = ? AND waste_activity_type = ?))
         AND COALESCE(quantity, '') = COALESCE(?, '')
         AND activity_date = ?
         AND created_at >= DATE_SUB(NOW(), INTERVAL 15 SECOND)
       ORDER BY created_at DESC
       LIMIT 1
-    `, [userId, categoryId, activityName.trim(), quantity ? String(quantity).trim() : null, activityDate]);
+    `, [userId, categoryId, activityName.trim(), wasteCategory, wasteActivityType, quantity ? String(quantity).trim() : null, activityDate]);
 
     if (recentDup.length > 0) {
       return res.status(409).json({
@@ -169,8 +195,9 @@ export async function submitActivity(req, res) {
       `INSERT INTO activities (
         user_id, category_id, category_name, activity_name, statement,
         quantity, unit, activity_date, location, campaign_id,
-        photo_url, status, points_awarded, baseline_transport_mode
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', 0, ?)`,
+        photo_url, status, points_awarded, baseline_transport_mode,
+        waste_category, waste_activity_type
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', 0, ?, ?, ?)`,
       [
         userId,
         categoryId,
@@ -184,6 +211,8 @@ export async function submitActivity(req, res) {
         campaignId || null,
         photoUrl,
         baselineMode,
+        wasteCategory,
+        wasteActivityType,
       ]
     );
 
@@ -419,7 +448,7 @@ export async function getActivityById(req, res) {
  */
 export async function getAdminActivities(req, res) {
   try {
-    const { status, category, department, search, dateRange } = req.query;
+    const { status, category, department, search, dateRange, wasteCategory, activityType } = req.query;
     let query = `
       SELECT
         a.*,
@@ -455,6 +484,16 @@ export async function getAdminActivities(req, res) {
     if (category && category !== 'All' && category !== 'All Categories') {
       query += ` AND (a.category_id = ? OR a.category_name = ?)`;
       params.push(category, category);
+    }
+
+    if (wasteCategory && wasteCategory !== 'All' && wasteCategory !== 'All Categories') {
+      query += ` AND a.waste_category = ?`;
+      params.push(wasteCategory);
+    }
+
+    if (activityType && activityType !== 'All' && activityType !== 'All Types') {
+      query += ` AND (a.waste_activity_type = ? OR a.activity_name LIKE ?)`;
+      params.push(activityType, `%${activityType}%`);
     }
 
     if (department && department !== 'All' && department !== 'All Departments') {

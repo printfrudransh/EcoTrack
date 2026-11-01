@@ -30,7 +30,7 @@ export default function CategoryActivityPicker({
             </div>
             <div>
               <span className={`text-[11px] font-bold uppercase tracking-wider ${category.textColor}`}>
-                Step 1 of 2: Select Activity
+                {category.id === 'waste-recycling' ? 'Step 1 of 2: Select Waste Category' : 'Step 1 of 2: Select Activity'}
               </span>
               <h3 className={`text-xl sm:text-2xl font-bold font-['Outfit'] ${
                 isDarkMode ? 'text-white' : 'text-[#0F392B]'
@@ -51,7 +51,9 @@ export default function CategoryActivityPicker({
 
         {/* Instructions */}
         <p className="text-xs sm:text-sm text-gray-400 mt-4 mb-4">
-          Choose a specific activity below to open the logging form and record your contribution:
+          {category.id === 'waste-recycling'
+            ? 'Choose a waste segregation category below to open the logging form and record your contribution:'
+            : 'Choose a specific activity below to open the logging form and record your contribution:'}
         </p>
 
         {/* 5 Specific Activities List */}
@@ -80,7 +82,12 @@ export default function CategoryActivityPicker({
                   }`}>
                     {act.name}
                   </span>
-                  <span className="text-[11px] text-gray-400 mt-0.5 inline-flex items-center gap-1">
+                  {act.description && (
+                    <span className="text-[11px] text-gray-400 block mt-0.5">
+                      {act.description}
+                    </span>
+                  )}
+                  <span className="text-[11px] text-gray-400 mt-1 inline-flex items-center gap-1">
                     <Sparkles className="w-3 h-3 text-[#16A34A]" />
                     Awards +{act.points} Eco Points on approval
                   </span>
@@ -97,7 +104,7 @@ export default function CategoryActivityPicker({
         {/* Footer controls */}
         <div className="mt-5 pt-3.5 border-t border-gray-100 dark:border-[#1E4336] flex items-center justify-between">
           <span className="text-xs text-gray-400">
-            5 activities available in this category
+            {category.id === 'waste-recycling' ? '5 waste categories available' : '5 activities available in this category'}
           </span>
           <button
             onClick={onClose}

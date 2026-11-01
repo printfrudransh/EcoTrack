@@ -108,6 +108,12 @@ export async function initializeDatabase() {
     if (!actColNames.includes('baseline_transport_mode')) {
       await connection.query(`ALTER TABLE activities ADD COLUMN baseline_transport_mode VARCHAR(100) DEFAULT NULL`);
     }
+    if (!actColNames.includes('waste_category')) {
+      await connection.query(`ALTER TABLE activities ADD COLUMN waste_category VARCHAR(100) DEFAULT NULL`);
+    }
+    if (!actColNames.includes('waste_activity_type')) {
+      await connection.query(`ALTER TABLE activities ADD COLUMN waste_activity_type VARCHAR(100) DEFAULT NULL`);
+    }
     // Update activities.status enum to include Flagged and Correction Requested
     await connection.query(`ALTER TABLE activities MODIFY COLUMN status ENUM('Pending', 'Under Review', 'Approved', 'Rejected', 'Flagged', 'Correction Requested') DEFAULT 'Pending'`);
 
