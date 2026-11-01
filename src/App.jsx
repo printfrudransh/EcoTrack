@@ -17,35 +17,61 @@ import { getAuthState, logoutUser, fetchCurrentUser } from './services/auth';
 import { getStoredTheme, setStoredTheme, applyThemeToDOM } from './services/theme';
 import { Leaf, TriangleAlert, Users, BarChart3, Mail } from 'lucide-react';
 
+const STUDENT_TAB_MAP = {
+  activities: 'activities',
+  'track-activities': 'activities',
+  campaigns: 'campaigns',
+  'report-issue': 'report-issue',
+  reports: 'report-issue',
+  report: 'report-issue',
+  impact: 'impact',
+  leaderboard: 'leaderboard',
+  settings: 'settings',
+};
+
 /**
  * Route parser for clean pathnames and fallback hash navigation
  */
 function parseCurrentRoute() {
   const pathname = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
-  const hash = (window.location.hash || '').replace('#', '').replace(/\/+$/, '');
+  const rawHash = (window.location.hash || '').replace(/^#+/, '').replace(/\/+$/, '');
+  const cleanHash = rawHash.replace(/^\/+/, '');
 
   // 1. Administrator Routes
-  if (pathname === '/admin/login' || hash === 'admin/login' || hash === 'admin-login') {
+  if (pathname === '/admin/login' || cleanHash === 'admin/login' || cleanHash === 'admin-login') {
     return { view: 'admin-login', path: '/admin/login' };
   }
-  if (pathname === '/admin/dashboard' || pathname.startsWith('/admin') || hash === 'admin/dashboard' || hash === 'admin-dashboard' || hash === 'admin') {
+  if (pathname === '/admin/dashboard' || pathname.startsWith('/admin') || cleanHash === 'admin/dashboard' || cleanHash === 'admin-dashboard' || cleanHash === 'admin') {
     return { view: 'admin-dashboard', path: '/admin/dashboard' };
   }
 
   // 2. Authentication Routes
-  if (pathname === '/login' || hash === 'login') {
+  if (pathname === '/login' || cleanHash === 'login') {
     return { view: 'login', path: '/login' };
   }
-  if (pathname === '/register' || hash === 'register') {
+  if (pathname === '/register' || cleanHash === 'register') {
     return { view: 'register', path: '/register' };
   }
 
   // 3. Student Dashboard & Tabs
-  if (pathname === '/dashboard' || hash === 'dashboard') {
-    return { view: 'dashboard', path: '/dashboard', tab: 'activities' };
+  const tabFromHash = STUDENT_TAB_MAP[cleanHash];
+  let tabFromPath = null;
+  if (pathname.startsWith('/dashboard/')) {
+    const sub = pathname.replace('/dashboard/', '');
+    tabFromPath = STUDENT_TAB_MAP[sub];
+  } else if (pathname !== '/' && pathname !== '/dashboard') {
+    const sub = pathname.replace(/^\//, '');
+    tabFromPath = STUDENT_TAB_MAP[sub];
   }
-  if (['activities', 'campaigns', 'report-issue', 'impact', 'leaderboard', 'settings'].includes(hash)) {
-    return { view: 'dashboard', path: '/dashboard', tab: hash };
+
+  const resolvedTab = tabFromHash || tabFromPath;
+
+  if (pathname === '/dashboard' || cleanHash === 'dashboard' || resolvedTab) {
+    return {
+      view: 'dashboard',
+      path: '/dashboard',
+      tab: resolvedTab || 'activities',
+    };
   }
 
   // 4. Default / Root -> Public EcoTrack Homepage
@@ -246,14 +272,16 @@ export default function App() {
    * Programmatic Navigation Helper
    */
   const navigateTo = (targetPath, tab = null) => {
+    const targetHash = tab ? `#${tab}` : '';
+    const fullTarget = `${targetPath}${targetHash}`;
+
     if (tab) {
       setDashboardTab(tab);
-      window.location.hash = tab;
-    } else {
-      window.location.hash = '';
     }
 
-    if (window.location.pathname !== targetPath) {
+    if (window.location.pathname !== targetPath || (tab && window.location.hash !== targetHash)) {
+      window.history.pushState(null, '', fullTarget);
+    } else if (!tab && window.location.hash) {
       window.history.pushState(null, '', targetPath);
     }
 
@@ -596,7 +624,9 @@ export default function App() {
             activeTab={dashboardTab}
             onSelectTab={(tab) => {
               setDashboardTab(tab);
-              window.location.hash = tab;
+              if (window.location.hash !== `#${tab}`) {
+                window.location.hash = tab;
+              }
             }}
           />
         </div>
