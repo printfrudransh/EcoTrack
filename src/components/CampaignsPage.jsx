@@ -19,56 +19,148 @@ import {
   joinCampaign,
   cancelCampaignParticipation
 } from '../data/campaignsData';
+import {
+  fetchPublicCampaignsApi,
+  joinCampaignApi,
+  cancelCampaignApi
+} from '../services/campaigns';
+import cleanupImg from '../assets/cat-community.jpg';
+import treeImg from '../assets/cat-sapling.jpg';
+import waterImg from '../assets/cat-energy.jpg';
 import confetti from 'canvas-confetti';
+
+function getCampaignImage(cat) {
+  const c = (cat || '').toLowerCase();
+  if (c.includes('tree') || c.includes('plant')) return treeImg;
+  if (c.includes('water') || c.includes('energy') || c.includes('conserve')) return waterImg;
+  return cleanupImg;
+}
 
 export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
   const [activeFilter, setActiveFilter] = useState('Ongoing');
   const [selectedCampaignForModal, setSelectedCampaignForModal] = useState(null);
-  const [joinedList, setJoinedList] = useState([]);
+  const [campaignsList, setCampaignsList] = useState([]);
+  const [joinedSet, setJoinedSet] = useState(new Set());
+  const [loading, setLoading] = useState(true);
+
+  const loadCampaigns = async () => {
+    try {
+      const res = await fetchPublicCampaignsApi();
+      if (res.success && Array.isArray(res.campaigns) && res.campaigns.length > 0) {
+        setCampaignsList(res.campaigns);
+        const joined = new Set(res.campaigns.filter((c) => c.isJoined).map((c) => c.id || c.campaign_id));
+        setJoinedSet(joined);
+      } else {
+        // Fallback to official campaigns with local state
+        setCampaignsList(OFFICIAL_CAMPAIGNS);
+        const localJoined = getJoinedCampaigns(user);
+        setJoinedSet(new Set(localJoined.filter(j => j.participationStatus === 'Active').map(j => j.campaignId)));
+      }
+    } catch {
+      setCampaignsList(OFFICIAL_CAMPAIGNS);
+      const localJoined = getJoinedCampaigns(user);
+      setJoinedSet(new Set(localJoined.filter(j => j.participationStatus === 'Active').map(j => j.campaignId)));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    setJoinedList(getJoinedCampaigns(user));
+    loadCampaigns();
   }, [user]);
 
   const isJoined = (campId) => {
-    return joinedList.some((item) => item.campaignId === campId && item.participationStatus === 'Active');
+    return joinedSet.has(campId);
   };
 
-  const handleJoin = (camp) => {
-    const record = joinCampaign(camp, user);
-    if (record) {
-      setJoinedList(getJoinedCampaigns(user));
-      try {
-        confetti({
-          particleCount: 50,
-          spread: 60,
-          origin: { y: 0.6 },
-          colors: ['#22C55E', '#16A34A', '#86EFAC'],
-        });
-      } catch (e) {}
+  const handleJoin = async (camp) => {
+    const campId = camp.id || camp.campaign_id;
+    try {
+      const res = await joinCampaignApi(campId);
+      if (res.success) {
+        setJoinedSet((prev) => new Set([...prev, campId]));
+        // update local counts in state
+        setCampaignsList((prev) =>
+          prev.map((c) =>
+            (c.id === campId || c.campaign_id === campId)
+              ? { ...c, currentParticipants: (c.currentParticipants || 0) + 1, isJoined: true }
+              : c
+          )
+        );
 
-      onToast?.({
-        type: 'success',
-        title: 'Joined Campaign!',
-        message: `You are registered for "${camp.title}". View in Settings → My Campaign History.`,
+        try {
+          confetti({
+            particleCount: 50,
+            spread: 60,
+            origin: { y: 0.6 },
+            colors: ['#22C55E', '#16A34A', '#86EFAC'],
+          });
+        } catch (e) {}
+
+        onToast?.({
+          type: 'success',
+          title: 'Joined Campaign!',
+          message: `You are registered for "${camp.title}". View in Settings → My Campaign History.`,
+        });
+      } else {
+        // Fallback
+        const record = joinCampaign(camp, user);
+        if (record) {
+          setJoinedSet((prev) => new Set([...prev, campId]));
+        }
+      }
+    } catch {
+      const record = joinCampaign(camp, user);
+      if (record) {
+        setJoinedSet((prev) => new Set([...prev, campId]));
+      }
+    }
+  };
+
+  const handleCancel = async (campId, title) => {
+    try {
+      const res = await cancelCampaignApi(campId);
+      if (res.success) {
+        setJoinedSet((prev) => {
+          const next = new Set(prev);
+          next.delete(campId);
+          return next;
+        });
+        setCampaignsList((prev) =>
+          prev.map((c) =>
+            (c.id === campId || c.campaign_id === campId)
+              ? { ...c, currentParticipants: Math.max(0, (c.currentParticipants || 1) - 1), isJoined: false }
+              : c
+          )
+        );
+        onToast?.({
+          type: 'info',
+          title: 'Registration Cancelled',
+          message: `You have unregistered from "${title}".`,
+        });
+      } else {
+        cancelCampaignParticipation(campId, user);
+        setJoinedSet((prev) => {
+          const next = new Set(prev);
+          next.delete(campId);
+          return next;
+        });
+      }
+    } catch {
+      cancelCampaignParticipation(campId, user);
+      setJoinedSet((prev) => {
+        const next = new Set(prev);
+        next.delete(campId);
+        return next;
       });
     }
   };
 
-  const handleCancel = (campId, title) => {
-    const updated = cancelCampaignParticipation(campId, user);
-    setJoinedList(updated);
-    onToast?.({
-      type: 'info',
-      title: 'Registration Cancelled',
-      message: `You have unregistered from "${title}".`,
-    });
-  };
-
-  const filteredCampaigns = OFFICIAL_CAMPAIGNS.filter((camp) => {
-    if (activeFilter === 'Completed') return camp.status === 'Completed';
-    if (activeFilter === 'Upcoming') return camp.status === 'Upcoming';
-    return camp.status === 'Ongoing';
+  const filteredCampaigns = campaignsList.filter((camp) => {
+    const st = (camp.status || camp.dbStatus || '').toLowerCase();
+    if (activeFilter === 'Completed') return st === 'completed';
+    if (activeFilter === 'Upcoming') return st === 'upcoming';
+    return st === 'ongoing' || st === 'active';
   });
 
   return (
@@ -116,12 +208,17 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
       {/* Campaigns Grid (Screen 7 Cards) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {filteredCampaigns.map((camp) => {
-          const registered = isJoined(camp.id);
-          const currentCount = camp.baseParticipantsCount + (registered ? 1 : 0);
+          const campId = camp.id || camp.campaign_id;
+          const registered = isJoined(campId);
+          const currentCount = camp.currentParticipants !== undefined
+            ? camp.currentParticipants
+            : ((camp.baseParticipantsCount || 0) + (registered ? 1 : 0));
+          const cardImg = camp.image || getCampaignImage(camp.category);
+          const displayDate = camp.date || camp.startDate || 'Upcoming';
 
           return (
             <motion.div
-              key={camp.id}
+              key={campId}
               whileHover={{ y: -4 }}
               className={`rounded-3xl border overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between ${
                 isDarkMode
@@ -132,7 +229,7 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
               {/* Campaign Image */}
               <div className="relative h-44 w-full overflow-hidden bg-gray-100">
                 <img
-                  src={camp.image}
+                  src={cardImg}
                   alt={camp.title}
                   className="w-full h-full object-cover"
                 />
@@ -167,7 +264,7 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
                     </div>
                     <div className="flex items-center gap-2">
                       <Calendar className="w-3.5 h-3.5 text-[#16A34A]" />
-                      <span>{camp.date}</span>
+                      <span>{displayDate}</span>
                     </div>
                   </div>
                 </div>
@@ -182,7 +279,7 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
 
                   {registered ? (
                     <button
-                      onClick={() => handleCancel(camp.id, camp.title)}
+                      onClick={() => handleCancel(campId, camp.title)}
                       className="text-xs text-rose-500 hover:text-rose-600 font-semibold cursor-pointer"
                     >
                       Leave
@@ -228,7 +325,7 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
 
               <div className="h-40 rounded-2xl overflow-hidden mb-4">
                 <img
-                  src={selectedCampaignForModal.image}
+                  src={selectedCampaignForModal.image || getCampaignImage(selectedCampaignForModal.category)}
                   alt={selectedCampaignForModal.title}
                   className="w-full h-full object-cover"
                 />
@@ -246,15 +343,15 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
               }`}>
                 <div className="flex items-center gap-2">
                   <Calendar className="w-4 h-4 text-[#16A34A]" />
-                  <span><strong>Date & Time:</strong> {selectedCampaignForModal.date} • {selectedCampaignForModal.time}</span>
+                  <span><strong>Date & Time:</strong> {selectedCampaignForModal.date || selectedCampaignForModal.startDate || 'Upcoming'} • {selectedCampaignForModal.time || 'All Day'}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <MapPin className="w-4 h-4 text-[#16A34A]" />
-                  <span><strong>Meeting Location:</strong> {selectedCampaignForModal.location}</span>
+                  <span><strong>Meeting Location:</strong> {selectedCampaignForModal.location || 'Campus'}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <Target className="w-4 h-4 text-[#16A34A]" />
-                  <span><strong>Goal:</strong> {selectedCampaignForModal.impactGoal}</span>
+                  <span><strong>Goal:</strong> {selectedCampaignForModal.impactGoal || 'Campus Sustainability'}</span>
                 </div>
               </div>
 
@@ -266,10 +363,10 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
                   Close
                 </button>
 
-                {isJoined(selectedCampaignForModal.id) ? (
+                {isJoined(selectedCampaignForModal.id || selectedCampaignForModal.campaign_id) ? (
                   <button
                     onClick={() => {
-                      handleCancel(selectedCampaignForModal.id, selectedCampaignForModal.title);
+                      handleCancel(selectedCampaignForModal.id || selectedCampaignForModal.campaign_id, selectedCampaignForModal.title);
                       setSelectedCampaignForModal(null);
                     }}
                     className="px-5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 text-xs font-bold cursor-pointer"

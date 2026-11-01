@@ -27,6 +27,7 @@ import { getStoredReports } from '../data/reportsData';
 import { getJoinedCampaigns } from '../data/campaignsData';
 import { fetchMyActivitiesApi } from '../services/activities';
 import { fetchMyReportsApi } from '../services/reports';
+import { fetchMyCampaignsApi } from '../services/campaigns';
 import campusHeaderImg from '../assets/campus-header.jpg';
 import CategoryActivityPicker from './CategoryActivityPicker';
 import ActivityFormPanel from './ActivityFormPanel';
@@ -86,27 +87,36 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
 
   const loadActivitiesAndReports = async () => {
     try {
-      const [actsRes, repsRes] = await Promise.all([
+      const [actsRes, repsRes, campsRes] = await Promise.all([
         fetchMyActivitiesApi(),
         fetchMyReportsApi(),
+        fetchMyCampaignsApi(),
       ]);
       if (actsRes.success && Array.isArray(actsRes.activities)) {
         setActivitiesList(actsRes.activities.map(normalizeActivity));
       } else {
         setActivitiesList(getStoredActivities(user).map(normalizeActivity));
       }
-      if (repsRes.success && Array.isArray(repsRes.reports)) {
-        setUserReports(repsRes.reports);
+      const rawReps = repsRes?.success && Array.isArray(repsRes.reports)
+        ? repsRes.reports
+        : (Array.isArray(repsRes) ? repsRes : null);
+      if (rawReps) {
+        setUserReports(rawReps);
       } else {
         setUserReports(getStoredReports(user));
+      }
+      if (campsRes?.success && Array.isArray(campsRes.campaigns)) {
+        setUserCampaigns(campsRes.campaigns);
+      } else {
+        setUserCampaigns(getJoinedCampaigns(user));
       }
     } catch (err) {
       setActivitiesList(getStoredActivities(user).map(normalizeActivity));
       setUserReports(getStoredReports(user));
+      setUserCampaigns(getJoinedCampaigns(user));
     } finally {
       setLoading(false);
     }
-    setUserCampaigns(getJoinedCampaigns(user));
   };
 
   useEffect(() => {

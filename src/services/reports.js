@@ -23,12 +23,12 @@ export async function fetchMyReportsApi(statusFilter = 'All') {
 
     if (res.ok) {
       const data = await res.json();
-      return data.reports || [];
+      return { success: true, reports: data.reports || [] };
     }
-    return [];
+    return { success: false, reports: [] };
   } catch (err) {
     console.error('[Reports Service] fetchMyReportsApi error:', err);
-    return [];
+    return { success: false, reports: [] };
   }
 }
 

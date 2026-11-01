@@ -123,7 +123,7 @@ export async function createAdminCampaign(req, res) {
       return res.status(400).json({ success: false, error: 'Campaign title is required.' });
     }
 
-    const campaignId = `camp-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`;
+    const campaignId = (req.body.campaignId || '').trim() || `camp-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`;
 
     await connection.beginTransaction();
 

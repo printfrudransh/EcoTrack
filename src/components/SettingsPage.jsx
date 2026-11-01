@@ -19,6 +19,7 @@ import {
   Info
 } from 'lucide-react';
 import { getJoinedCampaigns, cancelCampaignParticipation } from '../data/campaignsData';
+import { fetchMyCampaignsApi, cancelCampaignApi } from '../services/campaigns';
 
 export default function SettingsPage({
   user,
@@ -36,13 +37,36 @@ export default function SettingsPage({
   const [weeklyDigest, setWeeklyDigest] = useState(true);
   const [ecoTips, setEcoTips] = useState(true);
 
+  const loadMyCampaigns = async () => {
+    try {
+      const res = await fetchMyCampaignsApi();
+      if (res.success && Array.isArray(res.campaigns)) {
+        setCampaignHistory(res.campaigns);
+      } else {
+        setCampaignHistory(getJoinedCampaigns(user));
+      }
+    } catch {
+      setCampaignHistory(getJoinedCampaigns(user));
+    }
+  };
+
   useEffect(() => {
-    setCampaignHistory(getJoinedCampaigns(user));
+    loadMyCampaigns();
   }, [user]);
 
-  const handleCancelParticipation = (campaignId, campaignName) => {
-    const updated = cancelCampaignParticipation(campaignId, user);
-    setCampaignHistory(updated);
+  const handleCancelParticipation = async (campaignId, campaignName) => {
+    try {
+      const res = await cancelCampaignApi(campaignId);
+      if (res.success) {
+        await loadMyCampaigns();
+      } else {
+        const updated = cancelCampaignParticipation(campaignId, user);
+        setCampaignHistory(updated);
+      }
+    } catch {
+      const updated = cancelCampaignParticipation(campaignId, user);
+      setCampaignHistory(updated);
+    }
     onToast?.({
       type: 'info',
       title: 'Campaign Registration Cancelled',

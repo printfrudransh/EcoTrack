@@ -85,8 +85,11 @@ export default function ReportIssuePage({ user, onToast, isDarkMode = false }) {
   const loadReports = async () => {
     try {
       const res = await fetchMyReportsApi();
-      if (res.success && Array.isArray(res.reports)) {
-        setReports(res.reports.map(normalizeReport));
+      const rawList = res?.success && Array.isArray(res.reports)
+        ? res.reports
+        : (Array.isArray(res) ? res : null);
+      if (rawList) {
+        setReports(rawList.map(normalizeReport));
       } else {
         setReports(getStoredReports(user).map(normalizeReport));
       }

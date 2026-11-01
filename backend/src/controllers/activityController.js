@@ -132,6 +132,27 @@ export async function submitActivity(req, res) {
       });
     }
 
+    // Rapid duplicate submission protection (double-clicks / repeat network requests)
+    const [recentDup] = await pool.query(`
+      SELECT activity_id, status FROM activities
+      WHERE user_id = ?
+        AND category_id = ?
+        AND activity_name = ?
+        AND COALESCE(quantity, '') = COALESCE(?, '')
+        AND activity_date = ?
+        AND created_at >= DATE_SUB(NOW(), INTERVAL 15 SECOND)
+      ORDER BY created_at DESC
+      LIMIT 1
+    `, [userId, categoryId, activityName.trim(), quantity ? String(quantity).trim() : null, activityDate]);
+
+    if (recentDup.length > 0) {
+      return res.status(409).json({
+        success: false,
+        error: 'Duplicate submission detected. An identical activity was just submitted. Please wait a moment.',
+        activityId: recentDup[0].activity_id,
+      });
+    }
+
     // Begin Database Transaction
     await connection.beginTransaction();
 
@@ -701,9 +722,66 @@ export async function bulkActivityAction(req, res) {
       const act = rows[0];
 
       let pts = 0;
+      let ruleVersion = 1;
+      let calcDetails = '';
+
       if (targetStatus === 'Approved') {
-        const catConfig = VALID_CATEGORIES[act.category_id];
-        pts = catConfig?.activities?.[act.activity_name] || 40;
+        if (act.status === 'Approved' && act.points_awarded > 0) {
+          pts = act.points_awarded;
+          calcDetails = 'Previously approved activity reward retained.';
+        } else {
+          const [ruleRows] = await connection.query(`
+            SELECT * FROM activity_point_rules
+            WHERE (category_id = ? OR category_name = ?) AND activity_name = ?
+            LIMIT 1
+          `, [act.category_id, act.category_name, act.activity_name]);
+
+          if (ruleRows.length > 0 && ruleRows[0].is_enabled) {
+            const rule = ruleRows[0];
+            ruleVersion = rule.current_version;
+            const rewardCalc = calculateActivityReward(rule, act.quantity);
+            pts = rewardCalc.points;
+            calcDetails = rewardCalc.calculation_details;
+          } else {
+            const catConfig = VALID_CATEGORIES[act.category_id];
+            pts = catConfig?.activities?.[act.activity_name] || 20;
+            calcDetails = `Standard reward: ${pts} points awarded.`;
+          }
+        }
+      } else {
+        pts = 0;
+      }
+
+      // If previously approved and now changed to non-approved, record reversal
+      if (act.status === 'Approved' && act.points_awarded > 0 && targetStatus !== 'Approved') {
+        await connection.query(`
+          INSERT INTO points_transactions
+          (user_id, transaction_type, points_delta, reference_type, reference_id, calculation_details, reason, created_by)
+          VALUES (?, 'Reversal', ?, 'activity', ?, 'Points reversed due to bulk activity status change', ?, ?)
+        `, [
+          act.user_id,
+          -act.points_awarded,
+          `ACT${String(id).padStart(3, '0')}`,
+          `Reversal of points for activity #${id} (${act.activity_name}) bulk changed to ${targetStatus}`,
+          adminId,
+        ]);
+      }
+
+      // If newly approved, record ledger transaction
+      if (targetStatus === 'Approved' && act.status !== 'Approved' && pts > 0) {
+        await connection.query(`
+          INSERT INTO points_transactions
+          (user_id, transaction_type, points_delta, reference_type, reference_id, rule_version, calculation_details, reason, created_by)
+          VALUES (?, 'Activity Reward', ?, 'activity', ?, ?, ?, ?, ?)
+        `, [
+          act.user_id,
+          pts,
+          `ACT${String(id).padStart(3, '0')}`,
+          ruleVersion,
+          calcDetails,
+          `Verified activity approval: ${act.activity_name}`,
+          adminId,
+        ]);
       }
 
       await connection.query(
