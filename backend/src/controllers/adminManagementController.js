@@ -1,0 +1,315 @@
+import { pool } from '../config/db.js';
+
+/**
+ * GET /api/admin/audit-logs
+ * Real audit log history with pagination, filters by action type and search
+ */
+export async function getAuditLogs(req, res) {
+  try {
+    const page = parseInt(req.query.page, 10) || 1;
+    const limit = parseInt(req.query.limit, 10) || 20;
+    const offset = (page - 1) * limit;
+    const { actionType, targetType, search } = req.query;
+
+    const conditions = [];
+    const params = [];
+
+    if (actionType && actionType !== 'All') {
+      conditions.push(`l.action_type = ?`);
+      params.push(actionType);
+    }
+    if (targetType && targetType !== 'All') {
+      conditions.push(`l.target_type = ?`);
+      params.push(targetType);
+    }
+    if (search) {
+      conditions.push(`(l.description LIKE ? OR l.target_id LIKE ? OR u.full_name LIKE ?)`);
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+    const [countRows] = await pool.query(
+      `SELECT COUNT(*) as total FROM admin_audit_logs l LEFT JOIN users u ON l.admin_id = u.user_id ${whereClause}`,
+      params
+    );
+    const total = countRows[0]?.total || 0;
+
+    const [rows] = await pool.query(`
+      SELECT
+        l.log_id as id,
+        l.action_type as actionType,
+        l.target_type as targetType,
+        l.target_id as targetId,
+        l.description,
+        l.details,
+        l.created_at as createdAt,
+        u.full_name as adminName,
+        u.email as adminEmail
+      FROM admin_audit_logs l
+      LEFT JOIN users u ON l.admin_id = u.user_id
+      ${whereClause}
+      ORDER BY l.created_at DESC
+      LIMIT ? OFFSET ?
+    `, [...params, limit, offset]);
+
+    return res.status(200).json({
+      success: true,
+      logs: rows,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit) || 1,
+      },
+    });
+  } catch (err) {
+    console.error('[Admin Management Error] getAuditLogs:', err);
+    return res.status(500).json({ success: false, error: 'Could not fetch audit logs.' });
+  }
+}
+
+/**
+ * GET /api/admin/campaigns
+ * List all campaigns with participant counts for Campaign Management
+ */
+export async function getAdminCampaigns(req, res) {
+  try {
+    const [rows] = await pool.query(`
+      SELECT
+        c.*,
+        COUNT(DISTINCT cp.user_id) as participantsCount,
+        COUNT(DISTINCT CASE WHEN a.status = 'Approved' THEN a.activity_id END) as verifiedActivities
+      FROM campaigns c
+      LEFT JOIN campaign_participants cp ON c.campaign_id = cp.campaign_id AND cp.status = 'Active'
+      LEFT JOIN activities a ON c.campaign_id = a.campaign_id
+      GROUP BY c.campaign_id
+      ORDER BY c.created_at DESC
+    `);
+
+    return res.status(200).json({
+      success: true,
+      campaigns: rows,
+    });
+  } catch (err) {
+    console.error('[Admin Management Error] getAdminCampaigns:', err);
+    return res.status(500).json({ success: false, error: 'Could not fetch campaigns.' });
+  }
+}
+
+/**
+ * POST /api/admin/campaigns
+ * Create a new campus sustainability campaign
+ */
+export async function createAdminCampaign(req, res) {
+  const connection = await pool.getConnection();
+  try {
+    const adminId = req.session.user.userId;
+    const {
+      title,
+      category,
+      status = 'Upcoming',
+      startDate,
+      endDate,
+      time,
+      location,
+      organizer,
+      description,
+      targetParticipants = 100,
+      impactGoal,
+    } = req.body;
+
+    if (!title || !title.trim()) {
+      return res.status(400).json({ success: false, error: 'Campaign title is required.' });
+    }
+
+    const campaignId = `camp-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`;
+
+    await connection.beginTransaction();
+
+    await connection.query(`
+      INSERT INTO campaigns (
+        campaign_id, title, category, status, start_date, end_date,
+        time, location, organizer, description, target_participants, impact_goal
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `, [
+      campaignId,
+      title.trim(),
+      category || 'Sustainability',
+      status,
+      startDate || new Date().toISOString().split('T')[0],
+      endDate || null,
+      time || 'All Day',
+      location || 'Campus Quad',
+      organizer || 'Campus Sustainability Council',
+      description || '',
+      parseInt(targetParticipants, 10) || 100,
+      impactGoal || '',
+    ]);
+
+    // Insert into audit logs
+    await connection.query(`
+      INSERT INTO admin_audit_logs (admin_id, action_type, target_type, target_id, description)
+      VALUES (?, 'CREATE_CAMPAIGN', 'campaign', ?, ?)
+    `, [adminId, campaignId, `Created campaign – "${title.trim()}"`]);
+
+    await connection.commit();
+
+    return res.status(201).json({
+      success: true,
+      message: 'Campaign created successfully.',
+      campaignId,
+    });
+  } catch (err) {
+    await connection.rollback();
+    console.error('[Admin Management Error] createAdminCampaign:', err);
+    return res.status(500).json({ success: false, error: 'Could not create campaign.' });
+  } finally {
+    connection.release();
+  }
+}
+
+/**
+ * PATCH /api/admin/campaigns/:id
+ * Update campaign status or details
+ */
+export async function updateAdminCampaign(req, res) {
+  const connection = await pool.getConnection();
+  try {
+    const campaignId = req.params.id;
+    const adminId = req.session.user.userId;
+    const { status, title, description, targetParticipants, impactGoal } = req.body;
+
+    const [existing] = await connection.query(`SELECT * FROM campaigns WHERE campaign_id = ?`, [campaignId]);
+    if (existing.length === 0) {
+      return res.status(404).json({ success: false, error: 'Campaign not found.' });
+    }
+
+    const cur = existing[0];
+    const newStatus = status || cur.status;
+    const newTitle = title ? title.trim() : cur.title;
+    const newDesc = description !== undefined ? description : cur.description;
+    const newTarget = targetParticipants !== undefined ? parseInt(targetParticipants, 10) : cur.target_participants;
+    const newGoal = impactGoal !== undefined ? impactGoal : cur.impact_goal;
+
+    await connection.beginTransaction();
+
+    await connection.query(`
+      UPDATE campaigns SET
+        status = ?,
+        title = ?,
+        description = ?,
+        target_participants = ?,
+        impact_goal = ?
+      WHERE campaign_id = ?
+    `, [newStatus, newTitle, newDesc, newTarget, newGoal, campaignId]);
+
+    // Insert audit log
+    await connection.query(`
+      INSERT INTO admin_audit_logs (admin_id, action_type, target_type, target_id, description)
+      VALUES (?, 'UPDATE_CAMPAIGN', 'campaign', ?, ?)
+    `, [adminId, campaignId, `Updated campaign – "${newTitle}" (status: ${newStatus})`]);
+
+    await connection.commit();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Campaign updated successfully.',
+    });
+  } catch (err) {
+    await connection.rollback();
+    console.error('[Admin Management Error] updateAdminCampaign:', err);
+    return res.status(500).json({ success: false, error: 'Could not update campaign.' });
+  } finally {
+    connection.release();
+  }
+}
+
+/**
+ * GET /api/admin/points/users
+ * List users with verified points and point adjustments
+ */
+export async function getPointsRoster(req, res) {
+  try {
+    const [rows] = await pool.query(`
+      SELECT
+        u.user_id,
+        u.full_name,
+        u.email,
+        u.department,
+        u.college,
+        COALESCE(SUM(CASE WHEN a.status = 'Approved' THEN a.points_awarded ELSE 0 END), 0) as activityPoints,
+        COALESCE(adj.totalAdj, 0) as manualAdjustments,
+        (COALESCE(SUM(CASE WHEN a.status = 'Approved' THEN a.points_awarded ELSE 0 END), 0) + COALESCE(adj.totalAdj, 0)) as totalPoints
+      FROM users u
+      LEFT JOIN activities a ON u.user_id = a.user_id
+      LEFT JOIN (
+        SELECT user_id, SUM(points_change) as totalAdj
+        FROM user_points_adjustments
+        GROUP BY user_id
+      ) adj ON u.user_id = adj.user_id
+      WHERE u.role = 'student'
+      GROUP BY u.user_id, u.full_name, u.email, u.department, u.college, adj.totalAdj
+      ORDER BY totalPoints DESC
+    `);
+
+    return res.status(200).json({
+      success: true,
+      users: rows,
+    });
+  } catch (err) {
+    console.error('[Admin Management Error] getPointsRoster:', err);
+    return res.status(500).json({ success: false, error: 'Could not fetch points roster.' });
+  }
+}
+
+/**
+ * POST /api/admin/points/adjust
+ * Manually award or adjust points for a student
+ */
+export async function adjustUserPoints(req, res) {
+  const connection = await pool.getConnection();
+  try {
+    const adminId = req.session.user.userId;
+    const { userId, pointsChange, reason } = req.body;
+
+    const numChange = parseInt(pointsChange, 10);
+    if (isNaN(numChange) || numChange === 0) {
+      return res.status(400).json({ success: false, error: 'Points change must be a non-zero integer.' });
+    }
+    if (!reason || !reason.trim()) {
+      return res.status(400).json({ success: false, error: 'Please provide a valid reason for the point adjustment.' });
+    }
+
+    const [targetUser] = await connection.query(`SELECT user_id, full_name, email FROM users WHERE user_id = ?`, [userId]);
+    if (targetUser.length === 0) {
+      return res.status(404).json({ success: false, error: 'User not found.' });
+    }
+
+    await connection.beginTransaction();
+
+    await connection.query(`
+      INSERT INTO user_points_adjustments (user_id, admin_id, points_change, reason)
+      VALUES (?, ?, ?, ?)
+    `, [userId, adminId, numChange, reason.trim()]);
+
+    const studentDesc = `Added points (${numChange >= 0 ? '+' : ''}${numChange}) to Student ID #${userId} (${targetUser[0].full_name})`;
+    await connection.query(`
+      INSERT INTO admin_audit_logs (admin_id, action_type, target_type, target_id, description)
+      VALUES (?, 'ADJUST_POINTS', 'points', ?, ?)
+    `, [adminId, `S#${userId}`, studentDesc]);
+
+    await connection.commit();
+
+    return res.status(200).json({
+      success: true,
+      message: `Adjusted points for ${targetUser[0].full_name} by ${numChange >= 0 ? '+' : ''}${numChange}.`,
+    });
+  } catch (err) {
+    await connection.rollback();
+    console.error('[Admin Management Error] adjustUserPoints:', err);
+    return res.status(500).json({ success: false, error: 'Could not adjust user points.' });
+  } finally {
+    connection.release();
+  }
+}

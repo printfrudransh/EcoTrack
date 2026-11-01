@@ -334,6 +334,19 @@ export async function updateReportStatus(req, res) {
       ]
     );
 
+    // Record in admin audit logs
+    const actionType = status === 'Resolved' ? 'RESOLVE_REPORT' : (status === 'Rejected' ? 'REJECT_REPORT' : 'UPDATE_REPORT_STATUS');
+    await connection.query(
+      `INSERT INTO admin_audit_logs (admin_id, action_type, target_type, target_id, description)
+       VALUES (?, ?, 'report', ?, ?)`,
+      [
+        adminId,
+        actionType,
+        `R#${report.report_id}`,
+        `${status === 'Resolved' ? 'Resolved' : 'Updated'} report – "${report.title}" (${report.reference_id})`,
+      ]
+    );
+
     await connection.commit();
 
     const [updatedRows] = await connection.query(

@@ -3,19 +3,45 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Shield,
   Users,
-  Globe,
-  LogOut,
   Search,
   Moon,
   Sun,
   FileText,
   AlertTriangle,
   Image as ImageIcon,
-  X
+  X,
+  Home,
+  CheckSquare,
+  Megaphone,
+  BarChart3,
+  Award,
+  ChevronDown,
+  ChevronRight,
+  Recycle,
+  CloudSun,
+  Droplet,
+  Layers,
+  MapPin,
+  Menu,
+  Leaf,
 } from 'lucide-react';
 import { fetchLeaderboardUsers } from '../services/auth';
 import { fetchAdminActivitiesApi, updateActivityStatusApi } from '../services/activities';
 import { fetchAdminReportsApi, updateReportStatusApi } from '../services/reports';
+
+// Subcomponents
+import AdminOverviewView from './admin/AdminOverviewView';
+import WasteRecyclingAnalytics from './admin/analytics/WasteRecyclingAnalytics';
+import CarbonImpactAnalytics from './admin/analytics/CarbonImpactAnalytics';
+import WaterEnergyAnalytics from './admin/analytics/WaterEnergyAnalytics';
+import CategoryWiseImpact from './admin/analytics/CategoryWiseImpact';
+import CampusParticipation from './admin/analytics/CampusParticipation';
+import CampaignPerformanceAnalytics from './admin/analytics/CampaignPerformanceAnalytics';
+import EnvironmentalReportsAnalytics from './admin/analytics/EnvironmentalReportsAnalytics';
+import CampaignManagementView from './admin/CampaignManagementView';
+import PointsManagementView from './admin/PointsManagementView';
+import AuditLogsView from './admin/AuditLogsView';
+import CampusIllustration from './admin/CampusIllustration';
 
 export default function AdminDashboard({
   user,
@@ -25,18 +51,31 @@ export default function AdminDashboard({
   isDarkMode = false,
   onToggleTheme,
 }) {
-  const [adminTab, setAdminTab] = useState('activities'); // 'activities' | 'reports' | 'users'
+  // Navigation active tab:
+  // 'overview' | 'activities' | 'users' | 'reports' | 'campaigns' | 'points' | 'audit-logs' |
+  // 'analytics-waste' | 'analytics-carbon' | 'analytics-water-energy' | 'analytics-categories' |
+  // 'analytics-participation' | 'analytics-campaigns' | 'analytics-reports'
+  const [activeTab, setActiveTab] = useState('overview');
+
+  // Overview Analytics dropdown expanded state
+  const isAnalyticsActive = activeTab.startsWith('analytics-');
+  const [analyticsExpanded, setAnalyticsExpanded] = useState(true);
+
+  // Mobile sidebar open state
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+
+  // Data states for activities, reports, users
   const [usersList, setUsersList] = useState([]);
   const [activitiesList, setActivitiesList] = useState([]);
   const [reportsList, setReportsList] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
 
-  // Filters
+  // Verification filters
   const [activityStatusFilter, setActivityStatusFilter] = useState('All');
   const [reportStatusFilter, setReportStatusFilter] = useState('All');
 
-  // Selected for review modal
+  // Review Modals
   const [selectedActivity, setSelectedActivity] = useState(null);
   const [actReviewStatus, setActReviewStatus] = useState('Approved');
   const [actAdminNote, setActAdminNote] = useState('');
@@ -53,7 +92,6 @@ export default function AdminDashboard({
 
   const [selectedPhotoPreview, setSelectedPhotoPreview] = useState(null);
 
-  // If user is not admin, show Access Denied
   const isAuthorized = user?.role === 'admin';
 
   const loadAdminData = async () => {
@@ -62,14 +100,14 @@ export default function AdminDashboard({
       const [usersData, actsData, repsData] = await Promise.all([
         fetchLeaderboardUsers(),
         fetchAdminActivitiesApi('All'),
-        fetchAdminReportsApi('All')
+        fetchAdminReportsApi('All'),
       ]);
 
       if (usersData?.users) setUsersList(usersData.users);
       if (actsData?.success && actsData.activities) setActivitiesList(actsData.activities);
       if (repsData?.success && repsData.reports) setReportsList(repsData.reports);
     } catch (err) {
-      console.error('Failed to load admin dashboard data:', err);
+      console.error('Failed to load admin verification data:', err);
     } finally {
       setLoading(false);
     }
@@ -80,6 +118,13 @@ export default function AdminDashboard({
       loadAdminData();
     }
   }, [isAuthorized]);
+
+  // Keep Overview Analytics expanded if an analytics page is active
+  useEffect(() => {
+    if (isAnalyticsActive) {
+      setAnalyticsExpanded(true);
+    }
+  }, [isAnalyticsActive]);
 
   if (!isAuthorized) {
     return (
@@ -98,7 +143,7 @@ export default function AdminDashboard({
           </div>
           <h1 className="text-2xl font-bold font-['Outfit'] mb-2">Access Denied</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">
-            You are signed in as <span className="font-semibold text-emerald-600">{user?.name || user?.email}</span> (Student Account). Institutional administrator privileges are required to view this area.
+            You are signed in as <span className="font-semibold text-emerald-600">{user?.name || user?.email}</span>. Institutional administrator privileges are required to view this area.
           </p>
           <div className="flex flex-col gap-2.5">
             <button
@@ -121,7 +166,7 @@ export default function AdminDashboard({
     );
   }
 
-  // Activity Review Action
+  // Activity Review Handlers
   const handleOpenActivityReview = (act) => {
     setSelectedActivity(act);
     setActReviewStatus(act.status === 'Pending' ? 'Approved' : act.status);
@@ -161,7 +206,7 @@ export default function AdminDashboard({
     }
   };
 
-  // Report Review Action
+  // Report Review Handlers
   const handleOpenReportReview = (rep) => {
     setSelectedReport(rep);
     setRepReviewStatus(rep.status);
@@ -240,553 +285,760 @@ export default function AdminDashboard({
     );
   });
 
+  const handleNavClick = (tab) => {
+    setActiveTab(tab);
+    setMobileSidebarOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const pendingActivitiesCount = activitiesList.filter(a => a.status === 'Pending').length;
-  const approvedActivitiesCount = activitiesList.filter(a => a.status === 'Approved').length;
   const pendingReportsCount = reportsList.filter(r => r.status === 'Pending').length;
-  const resolvedReportsCount = reportsList.filter(r => r.status === 'Resolved').length;
 
   return (
-    <div className={`min-h-screen w-full font-['Plus_Jakarta_Sans',sans-serif] ${
-      isDarkMode ? 'bg-[#061611] text-[#E2E8F0]' : 'bg-[#F8FAF7] text-[#1E293B]'
+    <div className={`min-h-screen w-full flex font-['Plus_Jakarta_Sans',sans-serif] ${
+      isDarkMode ? 'bg-[#061611] text-[#E2E8F0]' : 'bg-[#F4F7F4] text-[#1E293B]'
     }`}>
-      {/* Top Admin Navbar */}
-      <header className={`sticky top-0 z-30 border-b backdrop-blur-md px-6 py-4 flex items-center justify-between ${
-        isDarkMode ? 'bg-[#061611]/90 border-[#1E4336]' : 'bg-white/90 border-gray-200'
+      {/* ========================================================================= */}
+      {/* 3. ADMIN SIDEBAR (Dark Forest-Green) */}
+      {/* ========================================================================= */}
+      <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#052016] text-white flex flex-col justify-between border-r border-[#0D3828] transition-transform duration-300 lg:translate-x-0 ${
+        mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full'
       }`}>
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#0F766E] to-[#1E3A8A] flex items-center justify-center text-white shadow-md">
-            <Shield className="w-5 h-5 fill-white/20" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xl font-bold font-['Outfit'] tracking-tight">EcoTrack Administration</span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-teal-500/15 text-teal-600 dark:text-teal-400 border border-teal-500/30">
-                Institutional Portal
-              </span>
+        {/* Top: EcoTrack Logo & Branding */}
+        <div className="flex flex-col">
+          <div className="p-5 flex items-center justify-between border-b border-[#0E3524]">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shadow-md">
+                <Leaf className="w-5 h-5 fill-white/20" />
+              </div>
+              <div>
+                <span className="text-xl font-bold font-['Outfit'] tracking-tight block leading-none">
+                  EcoTrack
+                </span>
+                <span className="text-[10px] font-semibold text-emerald-400 tracking-wider uppercase block mt-1">
+                  Admin Portal
+                </span>
+              </div>
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              {user?.college || 'Campus'} &bull; {user?.name || user?.fullName}
-            </p>
+
+            {/* Close button on mobile */}
+            <button
+              onClick={() => setMobileSidebarOpen(false)}
+              className="lg:hidden text-gray-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Navigation Menu */}
+          <nav className="p-3 flex flex-col gap-1 text-xs font-semibold overflow-y-auto max-h-[calc(100vh-230px)]">
+            {/* 1. Overview */}
+            <button
+              onClick={() => handleNavClick('overview')}
+              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all cursor-pointer ${
+                activeTab === 'overview'
+                  ? 'bg-[#16A34A] text-white shadow-sm'
+                  : 'text-gray-300 hover:bg-[#0B2C1F] hover:text-white'
+              }`}
+            >
+              <Home className="w-4 h-4 shrink-0" />
+              <span>Overview</span>
+            </button>
+
+            {/* 2. Activity Verification */}
+            <button
+              onClick={() => handleNavClick('activities')}
+              className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-all cursor-pointer ${
+                activeTab === 'activities'
+                  ? 'bg-[#16A34A] text-white shadow-sm'
+                  : 'text-gray-300 hover:bg-[#0B2C1F] hover:text-white'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <CheckSquare className="w-4 h-4 shrink-0" />
+                <span>Activity Verification</span>
+              </div>
+              {pendingActivitiesCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white">
+                  {pendingActivitiesCount}
+                </span>
+              )}
+            </button>
+
+            {/* 3. User Management */}
+            <button
+              onClick={() => handleNavClick('users')}
+              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all cursor-pointer ${
+                activeTab === 'users'
+                  ? 'bg-[#16A34A] text-white shadow-sm'
+                  : 'text-gray-300 hover:bg-[#0B2C1F] hover:text-white'
+              }`}
+            >
+              <Users className="w-4 h-4 shrink-0" />
+              <span>User Management</span>
+            </button>
+
+            {/* 4. Reports Management */}
+            <button
+              onClick={() => handleNavClick('reports')}
+              className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-all cursor-pointer ${
+                activeTab === 'reports'
+                  ? 'bg-[#16A34A] text-white shadow-sm'
+                  : 'text-gray-300 hover:bg-[#0B2C1F] hover:text-white'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>Reports Management</span>
+              </div>
+              {pendingReportsCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-white">
+                  {pendingReportsCount}
+                </span>
+              )}
+            </button>
+
+            {/* 5. Campaign Management */}
+            <button
+              onClick={() => handleNavClick('campaigns')}
+              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all cursor-pointer ${
+                activeTab === 'campaigns'
+                  ? 'bg-[#16A34A] text-white shadow-sm'
+                  : 'text-gray-300 hover:bg-[#0B2C1F] hover:text-white'
+              }`}
+            >
+              <Megaphone className="w-4 h-4 shrink-0" />
+              <span>Campaign Management</span>
+            </button>
+
+            {/* 6. Overview Analytics – Expandable Dropdown with exactly 7 sub-items */}
+            <div className="flex flex-col">
+              <button
+                onClick={() => setAnalyticsExpanded(!analyticsExpanded)}
+                className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-all cursor-pointer ${
+                  isAnalyticsActive && !analyticsExpanded
+                    ? 'bg-[#16A34A] text-white shadow-sm'
+                    : 'text-gray-300 hover:bg-[#0B2C1F] hover:text-white'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <BarChart3 className="w-4 h-4 shrink-0 text-emerald-400" />
+                  <span>Overview Analytics</span>
+                </div>
+                {analyticsExpanded ? (
+                  <ChevronDown className="w-4 h-4 text-gray-400 transition-transform duration-200" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-gray-400 transition-transform duration-200" />
+                )}
+              </button>
+
+              {/* Submenu: 7 Dedicated Analytics Pages */}
+              {analyticsExpanded && (
+                <div className="flex flex-col pl-4 pr-1 py-1 gap-0.5 border-l border-[#0D3828] ml-4 mt-1">
+                  <button
+                    onClick={() => handleNavClick('analytics-waste')}
+                    className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-[11px] transition-all cursor-pointer text-left ${
+                      activeTab === 'analytics-waste'
+                        ? 'bg-emerald-600/30 text-emerald-300 font-bold border border-emerald-500/40'
+                        : 'text-gray-400 hover:bg-[#0B2C1F] hover:text-gray-200'
+                    }`}
+                  >
+                    <Recycle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Waste & Recycling Analytics</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleNavClick('analytics-carbon')}
+                    className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-[11px] transition-all cursor-pointer text-left ${
+                      activeTab === 'analytics-carbon'
+                        ? 'bg-emerald-600/30 text-emerald-300 font-bold border border-emerald-500/40'
+                        : 'text-gray-400 hover:bg-[#0B2C1F] hover:text-gray-200'
+                    }`}
+                  >
+                    <CloudSun className="w-3.5 h-3.5 shrink-0" />
+                    <span>Carbon Impact Analytics</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleNavClick('analytics-water-energy')}
+                    className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-[11px] transition-all cursor-pointer text-left ${
+                      activeTab === 'analytics-water-energy'
+                        ? 'bg-emerald-600/30 text-emerald-300 font-bold border border-emerald-500/40'
+                        : 'text-gray-400 hover:bg-[#0B2C1F] hover:text-gray-200'
+                    }`}
+                  >
+                    <Droplet className="w-3.5 h-3.5 shrink-0" />
+                    <span>Water & Energy Analytics</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleNavClick('analytics-categories')}
+                    className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-[11px] transition-all cursor-pointer text-left ${
+                      activeTab === 'analytics-categories'
+                        ? 'bg-emerald-600/30 text-emerald-300 font-bold border border-emerald-500/40'
+                        : 'text-gray-400 hover:bg-[#0B2C1F] hover:text-gray-200'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5 shrink-0" />
+                    <span>Category-wise Impact</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleNavClick('analytics-participation')}
+                    className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-[11px] transition-all cursor-pointer text-left ${
+                      activeTab === 'analytics-participation'
+                        ? 'bg-emerald-600/30 text-emerald-300 font-bold border border-emerald-500/40'
+                        : 'text-gray-400 hover:bg-[#0B2C1F] hover:text-gray-200'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5 shrink-0" />
+                    <span>Campus Participation</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleNavClick('analytics-campaigns')}
+                    className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-[11px] transition-all cursor-pointer text-left ${
+                      activeTab === 'analytics-campaigns'
+                        ? 'bg-emerald-600/30 text-emerald-300 font-bold border border-emerald-500/40'
+                        : 'text-gray-400 hover:bg-[#0B2C1F] hover:text-gray-200'
+                    }`}
+                  >
+                    <Megaphone className="w-3.5 h-3.5 shrink-0" />
+                    <span>Campaign Performance</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleNavClick('analytics-reports')}
+                    className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-[11px] transition-all cursor-pointer text-left ${
+                      activeTab === 'analytics-reports'
+                        ? 'bg-emerald-600/30 text-emerald-300 font-bold border border-emerald-500/40'
+                        : 'text-gray-400 hover:bg-[#0B2C1F] hover:text-gray-200'
+                    }`}
+                  >
+                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    <span>Environmental Reports</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 7. Points Management */}
+            <button
+              onClick={() => handleNavClick('points')}
+              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all cursor-pointer ${
+                activeTab === 'points'
+                  ? 'bg-[#16A34A] text-white shadow-sm'
+                  : 'text-gray-300 hover:bg-[#0B2C1F] hover:text-white'
+              }`}
+            >
+              <Award className="w-4 h-4 shrink-0" />
+              <span>Points Management</span>
+            </button>
+
+            {/* 8. Audit Logs */}
+            <button
+              onClick={() => handleNavClick('audit-logs')}
+              className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all cursor-pointer ${
+                activeTab === 'audit-logs'
+                  ? 'bg-[#16A34A] text-white shadow-sm'
+                  : 'text-gray-300 hover:bg-[#0B2C1F] hover:text-white'
+              }`}
+            >
+              <FileText className="w-4 h-4 shrink-0" />
+              <span>Audit Logs</span>
+            </button>
+          </nav>
+        </div>
+
+        {/* Bottom Campus Graphic matching Reference Image */}
+        <div className="border-t border-[#0E3524] bg-[#031810]">
+          <CampusIllustration />
+        </div>
+      </aside>
+
+      {/* Backdrop for mobile drawer */}
+      {mobileSidebarOpen && (
+        <div
+          onClick={() => setMobileSidebarOpen(false)}
+          className="fixed inset-0 z-30 bg-black/60 backdrop-blur-xs lg:hidden"
+        />
+      )}
+
+      {/* ========================================================================= */}
+      {/* MAIN CONTENT AREA */}
+      {/* ========================================================================= */}
+      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen">
+        {/* Mobile Header Bar */}
+        <div className="lg:hidden sticky top-0 z-20 flex items-center justify-between p-4 bg-[#052016] text-white border-b border-[#0D3828]">
+          <button
+            onClick={() => setMobileSidebarOpen(true)}
+            className="p-1.5 rounded-lg hover:bg-white/10 text-white cursor-pointer"
+          >
+            <Menu className="w-6 h-6" />
+          </button>
+          <div className="flex items-center gap-2">
+            <Leaf className="w-5 h-5 text-emerald-400" />
+            <span className="font-bold font-['Outfit'] text-base">EcoTrack Admin</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {onToggleTheme && (
+              <button onClick={onToggleTheme} className="p-1.5 text-gray-300 hover:text-white cursor-pointer">
+                {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          {onToggleTheme && (
+        {/* Top utility sub-header for quick portal actions */}
+        <div className="hidden lg:flex items-center justify-between px-8 py-2.5 border-b border-gray-200/60 dark:border-[#1E4336]/60 bg-white/60 dark:bg-[#071F17]/60 text-xs">
+          <div className="flex items-center gap-2 text-gray-500 dark:text-gray-400">
+            <span className="font-semibold text-emerald-600 dark:text-emerald-400">Campus Oversight:</span>
+            <span>{user?.college || 'BMS College of Engineering'}</span>
+            <span>&bull;</span>
+            <span>SDG 13 – Climate Action</span>
+          </div>
+          <div className="flex items-center gap-4">
+            {onToggleTheme && (
+              <button
+                onClick={onToggleTheme}
+                className="flex items-center gap-1.5 text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors cursor-pointer"
+              >
+                {isDarkMode ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5" />}
+                <span>{isDarkMode ? 'Light Mode' : 'Dark Mode'}</span>
+              </button>
+            )}
             <button
-              onClick={onToggleTheme}
-              className={`p-2 rounded-xl border transition-colors cursor-pointer ${
-                isDarkMode ? 'border-[#1E4336] text-amber-400 hover:bg-[#122E23]' : 'border-gray-200 text-gray-600 hover:bg-gray-100'
-              }`}
-              title="Toggle theme"
+              onClick={onNavigateToStudentDashboard}
+              className="text-teal-600 dark:text-teal-400 hover:underline font-semibold cursor-pointer"
             >
-              {isDarkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              Student Portal View
             </button>
+            <button
+              onClick={onNavigateToPublic}
+              className="text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white transition-colors cursor-pointer"
+            >
+              Public Site
+            </button>
+          </div>
+        </div>
+
+        {/* Main View Container */}
+        <main className="flex-1 p-6 sm:p-8 max-w-7xl w-full mx-auto">
+          {/* 1. ADMIN OVERVIEW (Matches Reference Image Exactly) */}
+          {activeTab === 'overview' && (
+            <AdminOverviewView
+              user={user}
+              onNavigateTab={handleNavClick}
+              onLogout={onLogout}
+              isDarkMode={isDarkMode}
+            />
           )}
 
-          <button
-            onClick={onNavigateToPublic}
-            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
-              isDarkMode
-                ? 'border-[#1E4336] text-[#5EEAD4] hover:bg-[#122E23]'
-                : 'border-emerald-600/30 text-emerald-800 hover:bg-emerald-50'
-            }`}
-            title="Go to Homepage"
-          >
-            <Globe className="w-3.5 h-3.5" />
-            <span>Public Site</span>
-          </button>
+          {/* 2. ACTIVITY VERIFICATION */}
+          {activeTab === 'activities' && (
+            <div className={`rounded-3xl border overflow-hidden ${
+              isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#E2E8F0]'
+            }`}>
+              <div className="p-6 border-b border-gray-200 dark:border-[#1E4336] flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-bold font-['Outfit']">Student Activity Submissions</h2>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Review student evidence, approve verifications, and award eco points
+                  </p>
+                </div>
 
-          <button
-            onClick={onLogout}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-500 hover:bg-rose-500/10 border border-rose-500/30 transition-colors cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Log Out</span>
-          </button>
-        </div>
-      </header>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-1.5 text-xs">
+                    {['All', 'Pending', 'Under Review', 'Approved', 'Rejected'].map((st) => (
+                      <button
+                        key={st}
+                        onClick={() => setActivityStatusFilter(st)}
+                        className={`px-2.5 py-1 rounded-xl font-medium transition-colors cursor-pointer ${
+                          activityStatusFilter === st
+                            ? 'bg-teal-600 text-white'
+                            : isDarkMode
+                              ? 'bg-[#071B15] text-gray-400 hover:text-white'
+                              : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
 
-      {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-6 py-8">
-        {/* Welcome Banner */}
-        <div className={`p-6 sm:p-8 rounded-3xl border mb-8 ${
-          isDarkMode
-            ? 'bg-gradient-to-br from-[#0B231B] to-[#071813] border-[#1E4336]'
-            : 'bg-gradient-to-br from-white to-[#F0FDF4] border-[#E2E8F0] shadow-sm'
-        }`}>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <span className="text-xs font-bold text-teal-600 dark:text-teal-400 uppercase tracking-wider">
-                Institutional Oversight
-              </span>
-              <h1 className="text-2xl sm:text-3xl font-extrabold font-['Outfit'] mt-1">
-                Campus Sustainability Governance
-              </h1>
-              <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 max-w-xl">
-                Review environmental activity submissions, investigate student issue reports, and audit MySQL database records in real time.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={onNavigateToStudentDashboard}
-                className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs transition-colors cursor-pointer"
-              >
-                View Student Dashboard Mode
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Overview Stat Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          <div className={`p-5 rounded-2xl border ${
-            isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#E2E8F0]'
-          }`}>
-            <div className="flex items-center justify-between text-gray-500 dark:text-gray-400 mb-2">
-              <span className="text-xs font-semibold">Activity Submissions</span>
-              <FileText className="w-4 h-4 text-emerald-500" />
-            </div>
-            <div className="text-2xl font-bold font-['Outfit']">{activitiesList.length}</div>
-            <span className="text-[11px] text-amber-500 font-medium">
-              {pendingActivitiesCount} Pending Verification &bull; {approvedActivitiesCount} Approved
-            </span>
-          </div>
-
-          <div className={`p-5 rounded-2xl border ${
-            isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#E2E8F0]'
-          }`}>
-            <div className="flex items-center justify-between text-gray-500 dark:text-gray-400 mb-2">
-              <span className="text-xs font-semibold">Environmental Reports</span>
-              <AlertTriangle className="w-4 h-4 text-amber-500" />
-            </div>
-            <div className="text-2xl font-bold font-['Outfit']">{reportsList.length}</div>
-            <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-              {pendingReportsCount} Pending &bull; {resolvedReportsCount} Resolved
-            </span>
-          </div>
-
-          <div className={`p-5 rounded-2xl border ${
-            isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#E2E8F0]'
-          }`}>
-            <div className="flex items-center justify-between text-gray-500 dark:text-gray-400 mb-2">
-              <span className="text-xs font-semibold">Registered Campus Users</span>
-              <Users className="w-4 h-4 text-blue-500" />
-            </div>
-            <div className="text-2xl font-bold font-['Outfit']">{usersList.length}</div>
-            <span className="text-[11px] text-gray-400">Enrolled across departments</span>
-          </div>
-
-          <div className={`p-5 rounded-2xl border ${
-            isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#E2E8F0]'
-          }`}>
-            <div className="flex items-center justify-between text-gray-500 dark:text-gray-400 mb-2">
-              <span className="text-xs font-semibold">Database Authority</span>
-              <Shield className="w-4 h-4 text-teal-500" />
-            </div>
-            <div className="text-2xl font-bold font-['Outfit']">MySQL Active</div>
-            <span className="text-[11px] text-teal-600 dark:text-teal-400">100% Parameterized & Secured</span>
-          </div>
-        </div>
-
-        {/* Tab Selection */}
-        <div className="flex items-center gap-3 border-b border-gray-200 dark:border-[#1E4336] mb-6">
-          <button
-            onClick={() => { setAdminTab('activities'); setSearchTerm(''); }}
-            className={`pb-3 text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors relative ${
-              adminTab === 'activities'
-                ? 'text-teal-600 dark:text-teal-400 border-b-2 border-teal-500'
-                : 'text-gray-500 hover:text-gray-900 dark:hover:text-white'
-            }`}
-          >
-            <FileText className="w-4 h-4" />
-            <span>Activity Submissions ({activitiesList.length})</span>
-            {pendingActivitiesCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-amber-500 text-white font-bold">
-                {pendingActivitiesCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => { setAdminTab('reports'); setSearchTerm(''); }}
-            className={`pb-3 text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors relative ${
-              adminTab === 'reports'
-                ? 'text-teal-600 dark:text-teal-400 border-b-2 border-teal-500'
-                : 'text-gray-500 hover:text-gray-900 dark:hover:text-white'
-            }`}
-          >
-            <AlertTriangle className="w-4 h-4" />
-            <span>Environmental Reports ({reportsList.length})</span>
-            {pendingReportsCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-amber-500 text-white font-bold">
-                {pendingReportsCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => { setAdminTab('users'); setSearchTerm(''); }}
-            className={`pb-3 text-sm font-bold flex items-center gap-2 cursor-pointer transition-colors relative ${
-              adminTab === 'users'
-                ? 'text-teal-600 dark:text-teal-400 border-b-2 border-teal-500'
-                : 'text-gray-500 hover:text-gray-900 dark:hover:text-white'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>Campus Roster ({usersList.length})</span>
-          </button>
-        </div>
-
-        {/* Tab 1: Activities Management */}
-        {adminTab === 'activities' && (
-          <div className={`rounded-3xl border overflow-hidden ${
-            isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#E2E8F0]'
-          }`}>
-            <div className="p-6 border-b border-gray-200 dark:border-[#1E4336] flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div>
-                <h2 className="text-lg font-bold font-['Outfit']">Student Activity Submissions</h2>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Review student evidence, approve verifications, and award eco points
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                {/* Status Filter */}
-                <div className="flex items-center gap-1.5 text-xs">
-                  {['All', 'Pending', 'Under Review', 'Approved', 'Rejected'].map((st) => (
-                    <button
-                      key={st}
-                      onClick={() => setActivityStatusFilter(st)}
-                      className={`px-2.5 py-1 rounded-xl font-medium transition-colors cursor-pointer ${
-                        activityStatusFilter === st
-                          ? 'bg-teal-600 text-white'
-                          : isDarkMode
-                            ? 'bg-[#071B15] text-gray-400 hover:text-white'
-                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  <div className="relative w-full sm:w-56">
+                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                    <input
+                      type="text"
+                      placeholder="Search activity or student..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className={`w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border focus:outline-none ${
+                        isDarkMode
+                          ? 'bg-[#071B15] border-[#1E4336] text-white'
+                          : 'bg-[#F8FAF7] border-gray-200 text-gray-900'
                       }`}
-                    >
-                      {st}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="relative w-full sm:w-56">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                  <input
-                    type="text"
-                    placeholder="Search activity or student..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className={`w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border focus:outline-none ${
-                      isDarkMode
-                        ? 'bg-[#071B15] border-[#1E4336] text-white'
-                        : 'bg-[#F8FAF7] border-gray-200 text-gray-900'
-                    }`}
-                  />
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className={`border-b ${
-                  isDarkMode ? 'bg-[#071B15] border-[#1E4336] text-gray-400' : 'bg-gray-50 border-gray-200 text-gray-600'
-                }`}>
-                  <tr>
-                    <th className="py-3 px-5 font-semibold">ID</th>
-                    <th className="py-3 px-5 font-semibold">Student</th>
-                    <th className="py-3 px-5 font-semibold">Category & Activity</th>
-                    <th className="py-3 px-5 font-semibold">Quantity</th>
-                    <th className="py-3 px-5 font-semibold">Date</th>
-                    <th className="py-3 px-5 font-semibold">Evidence</th>
-                    <th className="py-3 px-5 font-semibold">Status</th>
-                    <th className="py-3 px-5 font-semibold">Points</th>
-                    <th className="py-3 px-5 font-semibold text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 dark:divide-[#1E4336]">
-                  {loading ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className={`border-b ${
+                    isDarkMode ? 'bg-[#071B15] border-[#1E4336] text-gray-400' : 'bg-gray-50 border-gray-200 text-gray-600'
+                  }`}>
                     <tr>
-                      <td colSpan={9} className="py-8 text-center text-gray-400">Loading activities from MySQL...</td>
+                      <th className="py-3 px-5 font-semibold">ID</th>
+                      <th className="py-3 px-5 font-semibold">Student</th>
+                      <th className="py-3 px-5 font-semibold">Category & Activity</th>
+                      <th className="py-3 px-5 font-semibold">Quantity</th>
+                      <th className="py-3 px-5 font-semibold">Date</th>
+                      <th className="py-3 px-5 font-semibold">Evidence</th>
+                      <th className="py-3 px-5 font-semibold">Status</th>
+                      <th className="py-3 px-5 font-semibold">Points</th>
+                      <th className="py-3 px-5 font-semibold text-right">Actions</th>
                     </tr>
-                  ) : filteredActivities.length === 0 ? (
-                    <tr>
-                      <td colSpan={9} className="py-8 text-center text-gray-400">No activity submissions matching this filter.</td>
-                    </tr>
-                  ) : (
-                    filteredActivities.map((act) => (
-                      <tr key={act.activity_id || act.id} className="hover:bg-teal-500/5 transition-colors">
-                        <td className="py-3.5 px-5 font-mono text-gray-400">#{act.activity_id || act.id}</td>
-                        <td className="py-3.5 px-5">
-                          <span className="font-semibold block">{act.student_name || act.full_name || `User #${act.user_id}`}</span>
-                          <span className="text-[11px] text-gray-400 block">{act.college || act.email || ''}</span>
-                        </td>
-                        <td className="py-3.5 px-5">
-                          <span className="font-semibold block text-emerald-600 dark:text-emerald-400">{act.activity_name}</span>
-                          <span className="text-[10px] text-gray-400 block">{act.category_name}</span>
-                        </td>
-                        <td className="py-3.5 px-5 font-medium">{act.quantity ? `${act.quantity} ${act.unit || ''}` : '—'}</td>
-                        <td className="py-3.5 px-5 text-gray-400 whitespace-nowrap">
-                          {act.activity_date ? String(act.activity_date).slice(0, 10) : '—'}
-                        </td>
-                        <td className="py-3.5 px-5">
-                          {act.photo_url ? (
-                            <button
-                              onClick={() => setSelectedPhotoPreview(act.photo_url)}
-                              className="px-2 py-1 rounded-lg bg-teal-500/15 text-teal-600 dark:text-teal-400 hover:bg-teal-500/25 border border-teal-500/30 flex items-center gap-1 cursor-pointer transition-colors"
-                            >
-                              <ImageIcon className="w-3.5 h-3.5" />
-                              <span>Photo</span>
-                            </button>
-                          ) : (
-                            <span className="text-gray-400 text-[11px]">No photo</span>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-5">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                            act.status === 'Approved'
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                              : act.status === 'Pending'
-                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                                : act.status === 'Under Review'
-                                  ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30'
-                                  : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30'
-                          }`}>
-                            {act.status}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-5 font-bold text-emerald-600">
-                          {act.points_awarded > 0 ? `+${act.points_awarded}` : '0'}
-                        </td>
-                        <td className="py-3.5 px-5 text-right">
-                          <button
-                            onClick={() => handleOpenActivityReview(act)}
-                            className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs cursor-pointer transition-colors shadow-xs"
-                          >
-                            Review
-                          </button>
-                        </td>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 dark:divide-[#1E4336]">
+                    {loading ? (
+                      <tr>
+                        <td colSpan={9} className="py-8 text-center text-gray-400">Loading activities from MySQL...</td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* Tab 2: Reports Management */}
-        {adminTab === 'reports' && (
-          <div className={`rounded-3xl border overflow-hidden ${
-            isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#E2E8F0]'
-          }`}>
-            <div className="p-6 border-b border-gray-200 dark:border-[#1E4336] flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div>
-                <h2 className="text-lg font-bold font-['Outfit']">Campus Environmental Issue Reports</h2>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Track campus hazard reports, review evidence, and record institutional resolutions
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                {/* Status Filter */}
-                <div className="flex items-center gap-1.5 text-xs">
-                  {['All', 'Pending', 'Under Review', 'In Progress', 'Resolved', 'Rejected'].map((st) => (
-                    <button
-                      key={st}
-                      onClick={() => setReportStatusFilter(st)}
-                      className={`px-2.5 py-1 rounded-xl font-medium transition-colors cursor-pointer ${
-                        reportStatusFilter === st
-                          ? 'bg-teal-600 text-white'
-                          : isDarkMode
-                            ? 'bg-[#071B15] text-gray-400 hover:text-white'
-                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                      }`}
-                    >
-                      {st}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="relative w-full sm:w-56">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                  <input
-                    type="text"
-                    placeholder="Search report, ID, or student..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className={`w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border focus:outline-none ${
-                      isDarkMode
-                        ? 'bg-[#071B15] border-[#1E4336] text-white'
-                        : 'bg-[#F8FAF7] border-gray-200 text-gray-900'
-                    }`}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className={`border-b ${
-                  isDarkMode ? 'bg-[#071B15] border-[#1E4336] text-gray-400' : 'bg-gray-50 border-gray-200 text-gray-600'
-                }`}>
-                  <tr>
-                    <th className="py-3 px-5 font-semibold">Reference ID</th>
-                    <th className="py-3 px-5 font-semibold">Student</th>
-                    <th className="py-3 px-5 font-semibold">Category & Title</th>
-                    <th className="py-3 px-5 font-semibold">Location</th>
-                    <th className="py-3 px-5 font-semibold">Date Observed</th>
-                    <th className="py-3 px-5 font-semibold">Evidence</th>
-                    <th className="py-3 px-5 font-semibold">Status</th>
-                    <th className="py-3 px-5 font-semibold text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 dark:divide-[#1E4336]">
-                  {loading ? (
-                    <tr>
-                      <td colSpan={8} className="py-8 text-center text-gray-400">Loading reports from MySQL...</td>
-                    </tr>
-                  ) : filteredReports.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="py-8 text-center text-gray-400">No environmental reports matching this filter.</td>
-                    </tr>
-                  ) : (
-                    filteredReports.map((rep) => (
-                      <tr key={rep.report_id || rep.id} className="hover:bg-teal-500/5 transition-colors">
-                        <td className="py-3.5 px-5 font-mono text-teal-600 dark:text-teal-400 font-bold">
-                          {rep.reference_id || `#${rep.report_id}`}
-                        </td>
-                        <td className="py-3.5 px-5">
-                          <span className="font-semibold block">{rep.student_name || rep.full_name || `User #${rep.user_id}`}</span>
-                          <span className="text-[11px] text-gray-400 block">{rep.college || ''}</span>
-                        </td>
-                        <td className="py-3.5 px-5 max-w-xs">
-                          <span className="font-semibold block truncate">{rep.title}</span>
-                          <span className="text-[10px] text-gray-400 block truncate">{rep.category}</span>
-                        </td>
-                        <td className="py-3.5 px-5 text-gray-500 dark:text-gray-400">{rep.location || 'Campus'}</td>
-                        <td className="py-3.5 px-5 text-gray-400 whitespace-nowrap">
-                          {rep.date_observed ? String(rep.date_observed).slice(0, 10) : '—'}
-                        </td>
-                        <td className="py-3.5 px-5">
-                          {rep.photo_url ? (
-                            <button
-                              onClick={() => setSelectedPhotoPreview(rep.photo_url)}
-                              className="px-2 py-1 rounded-lg bg-teal-500/15 text-teal-600 dark:text-teal-400 hover:bg-teal-500/25 border border-teal-500/30 flex items-center gap-1 cursor-pointer transition-colors"
-                            >
-                              <ImageIcon className="w-3.5 h-3.5" />
-                              <span>Photo</span>
-                            </button>
-                          ) : (
-                            <span className="text-gray-400 text-[11px]">No photo</span>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-5">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                            rep.status === 'Resolved'
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                              : rep.status === 'Pending'
-                                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                                : rep.status === 'In Progress'
-                                  ? 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30'
-                                  : rep.status === 'Under Review'
+                    ) : filteredActivities.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="py-8 text-center text-gray-400">No activity submissions matching this filter.</td>
+                      </tr>
+                    ) : (
+                      filteredActivities.map((act) => (
+                        <tr key={act.activity_id || act.id} className="hover:bg-teal-500/5 transition-colors">
+                          <td className="py-3.5 px-5 font-mono text-gray-400">#{act.activity_id || act.id}</td>
+                          <td className="py-3.5 px-5">
+                            <span className="font-semibold block">{act.student_name || act.full_name || `User #${act.user_id}`}</span>
+                            <span className="text-[11px] text-gray-400 block">{act.college || act.email || ''}</span>
+                          </td>
+                          <td className="py-3.5 px-5">
+                            <span className="font-semibold block text-emerald-600 dark:text-emerald-400">{act.activity_name}</span>
+                            <span className="text-[10px] text-gray-400 block">{act.category_name}</span>
+                          </td>
+                          <td className="py-3.5 px-5 font-medium">{act.quantity ? `${act.quantity} ${act.unit || ''}` : '—'}</td>
+                          <td className="py-3.5 px-5 text-gray-400 whitespace-nowrap">
+                            {act.activity_date ? String(act.activity_date).slice(0, 10) : '—'}
+                          </td>
+                          <td className="py-3.5 px-5">
+                            {act.photo_url ? (
+                              <button
+                                onClick={() => setSelectedPhotoPreview(act.photo_url)}
+                                className="px-2 py-1 rounded-lg bg-teal-500/15 text-teal-600 dark:text-teal-400 hover:bg-teal-500/25 border border-teal-500/30 flex items-center gap-1 cursor-pointer transition-colors"
+                              >
+                                <ImageIcon className="w-3.5 h-3.5" />
+                                <span>Photo</span>
+                              </button>
+                            ) : (
+                              <span className="text-gray-400 text-[11px]">No photo</span>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-5">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                              act.status === 'Approved'
+                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                                : act.status === 'Pending'
+                                  ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
+                                  : act.status === 'Under Review'
                                     ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30'
                                     : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30'
-                          }`}>
-                            {rep.status}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-5 text-right">
-                          <button
-                            onClick={() => handleOpenReportReview(rep)}
-                            className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs cursor-pointer transition-colors shadow-xs"
-                          >
-                            Update
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* Tab 3: Registered Users Table */}
-        {adminTab === 'users' && (
-          <div className={`rounded-3xl border overflow-hidden ${
-            isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#E2E8F0]'
-          }`}>
-            <div className="p-6 border-b border-gray-200 dark:border-[#1E4336] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h2 className="text-lg font-bold font-['Outfit']">Registered Campus Participants</h2>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Live roster from MySQL database</p>
-              </div>
-              <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                <input
-                  type="text"
-                  placeholder="Search user or department..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className={`w-full pl-9 pr-3 py-2 text-xs rounded-xl border focus:outline-none ${
-                    isDarkMode
-                      ? 'bg-[#071B15] border-[#1E4336] text-white'
-                      : 'bg-[#F8FAF7] border-gray-200 text-gray-900'
-                  }`}
-                />
+                            }`}>
+                              {act.status}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-5 font-bold text-emerald-600">
+                            {act.points_awarded > 0 ? `+${act.points_awarded}` : '0'}
+                          </td>
+                          <td className="py-3.5 px-5 text-right">
+                            <button
+                              onClick={() => handleOpenActivityReview(act)}
+                              className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs cursor-pointer transition-colors shadow-xs"
+                            >
+                              Review
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
+          )}
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className={`border-b ${
-                  isDarkMode ? 'bg-[#071B15] border-[#1E4336] text-gray-400' : 'bg-gray-50 border-gray-200 text-gray-600'
-                }`}>
-                  <tr>
-                    <th className="py-3.5 px-6 font-semibold">User ID</th>
-                    <th className="py-3.5 px-6 font-semibold">Full Name</th>
-                    <th className="py-3.5 px-6 font-semibold">Institution / College</th>
-                    <th className="py-3.5 px-6 font-semibold">Department</th>
-                    <th className="py-3.5 px-6 font-semibold">Role</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 dark:divide-[#1E4336]">
-                  {loading ? (
+          {/* 3. USER MANAGEMENT */}
+          {activeTab === 'users' && (
+            <div className={`rounded-3xl border overflow-hidden ${
+              isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#E2E8F0]'
+            }`}>
+              <div className="p-6 border-b border-gray-200 dark:border-[#1E4336] flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-bold font-['Outfit']">Registered Campus Members</h2>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Directory of registered students and administrators stored in MySQL
+                  </p>
+                </div>
+
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <input
+                    type="text"
+                    placeholder="Search name, department, role..."
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    className={`w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border focus:outline-none ${
+                      isDarkMode
+                        ? 'bg-[#071B15] border-[#1E4336] text-white'
+                        : 'bg-[#F8FAF7] border-gray-200 text-gray-900'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className={`border-b ${
+                    isDarkMode ? 'bg-[#071B15] border-[#1E4336] text-gray-400' : 'bg-gray-50 border-gray-200 text-gray-600'
+                  }`}>
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-gray-400">Loading campus roster...</td>
+                      <th className="py-3 px-5 font-semibold">User ID</th>
+                      <th className="py-3 px-5 font-semibold">Full Name</th>
+                      <th className="py-3 px-5 font-semibold">Email</th>
+                      <th className="py-3 px-5 font-semibold">College</th>
+                      <th className="py-3 px-5 font-semibold">Department</th>
+                      <th className="py-3 px-5 font-semibold">Role</th>
+                      <th className="py-3 px-5 font-semibold text-right">Points</th>
                     </tr>
-                  ) : filteredUsers.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="py-8 text-center text-gray-400">No matching participants found.</td>
-                    </tr>
-                  ) : (
-                    filteredUsers.map((u) => (
-                      <tr key={u.user_id} className="hover:bg-emerald-500/5 transition-colors">
-                        <td className="py-3.5 px-6 font-mono text-gray-400">#{u.user_id}</td>
-                        <td className="py-3.5 px-6 font-semibold">{u.full_name}</td>
-                        <td className="py-3.5 px-6 text-gray-500 dark:text-gray-400">{u.college || '—'}</td>
-                        <td className="py-3.5 px-6 text-gray-500 dark:text-gray-400">{u.department || 'General'}</td>
-                        <td className="py-3.5 px-6">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                            u.role === 'admin'
-                              ? 'bg-teal-500/15 text-teal-600 dark:text-teal-400 border border-teal-500/30'
-                              : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                          }`}>
-                            {u.role || 'student'}
-                          </span>
-                        </td>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 dark:divide-[#1E4336]">
+                    {loading ? (
+                      <tr>
+                        <td colSpan={7} className="py-8 text-center text-gray-400">Loading campus members from MySQL...</td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : filteredUsers.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-8 text-center text-gray-400">No users match this search criteria.</td>
+                      </tr>
+                    ) : (
+                      filteredUsers.map((u) => (
+                        <tr key={u.user_id || u.id} className="hover:bg-teal-500/5 transition-colors">
+                          <td className="py-3.5 px-5 font-mono text-gray-400">#{u.user_id || u.id}</td>
+                          <td className="py-3.5 px-5 font-semibold text-gray-900 dark:text-white">
+                            {u.full_name || u.name}
+                          </td>
+                          <td className="py-3.5 px-5 text-gray-600 dark:text-gray-300">{u.email}</td>
+                          <td className="py-3.5 px-5 text-gray-500">{u.college || u.institution || '—'}</td>
+                          <td className="py-3.5 px-5 text-gray-500">{u.department || 'General Campus'}</td>
+                          <td className="py-3.5 px-5">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                              u.role === 'admin'
+                                ? 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30'
+                                : 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30'
+                            }`}>
+                              {u.role || 'student'}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-5 text-right font-extrabold text-emerald-600">
+                            {u.points || 0} pts
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
-        )}
-      </main>
+          )}
 
+          {/* 4. REPORTS MANAGEMENT */}
+          {activeTab === 'reports' && (
+            <div className={`rounded-3xl border overflow-hidden ${
+              isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#E2E8F0]'
+            }`}>
+              <div className="p-6 border-b border-gray-200 dark:border-[#1E4336] flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-bold font-['Outfit']">Campus Environmental Issue Reports</h2>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Track campus hazard reports, review evidence, and record institutional resolutions
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-1.5 text-xs">
+                    {['All', 'Pending', 'Under Review', 'In Progress', 'Resolved', 'Rejected'].map((st) => (
+                      <button
+                        key={st}
+                        onClick={() => setReportStatusFilter(st)}
+                        className={`px-2.5 py-1 rounded-xl font-medium transition-colors cursor-pointer ${
+                          reportStatusFilter === st
+                            ? 'bg-teal-600 text-white'
+                            : isDarkMode
+                              ? 'bg-[#071B15] text-gray-400 hover:text-white'
+                              : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="relative w-full sm:w-56">
+                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                    <input
+                      type="text"
+                      placeholder="Search title, reference ID..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className={`w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border focus:outline-none ${
+                        isDarkMode
+                          ? 'bg-[#071B15] border-[#1E4336] text-white'
+                          : 'bg-[#F8FAF7] border-gray-200 text-gray-900'
+                      }`}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className={`border-b ${
+                    isDarkMode ? 'bg-[#071B15] border-[#1E4336] text-gray-400' : 'bg-gray-50 border-gray-200 text-gray-600'
+                  }`}>
+                    <tr>
+                      <th className="py-3 px-5 font-semibold">Reference ID</th>
+                      <th className="py-3 px-5 font-semibold">Reporter</th>
+                      <th className="py-3 px-5 font-semibold">Title & Category</th>
+                      <th className="py-3 px-5 font-semibold">Location</th>
+                      <th className="py-3 px-5 font-semibold">Observed Date</th>
+                      <th className="py-3 px-5 font-semibold">Photo</th>
+                      <th className="py-3 px-5 font-semibold">Status</th>
+                      <th className="py-3 px-5 font-semibold text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 dark:divide-[#1E4336]">
+                    {loading ? (
+                      <tr>
+                        <td colSpan={8} className="py-8 text-center text-gray-400">Loading reports from MySQL...</td>
+                      </tr>
+                    ) : filteredReports.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-8 text-center text-gray-400">No issue reports matching this filter.</td>
+                      </tr>
+                    ) : (
+                      filteredReports.map((rep) => (
+                        <tr key={rep.report_id || rep.id} className="hover:bg-teal-500/5 transition-colors">
+                          <td className="py-3.5 px-5 font-mono text-gray-400">{rep.reference_id || `#${rep.report_id}`}</td>
+                          <td className="py-3.5 px-5">
+                            <span className="font-semibold block">{rep.student_name || rep.full_name || `User #${rep.user_id}`}</span>
+                            <span className="text-[11px] text-gray-400 block">{rep.college || rep.email || ''}</span>
+                          </td>
+                          <td className="py-3.5 px-5">
+                            <span className="font-semibold block text-gray-900 dark:text-white">{rep.title}</span>
+                            <span className="text-[10px] text-teal-600 dark:text-teal-400 block">{rep.category}</span>
+                          </td>
+                          <td className="py-3.5 px-5 text-gray-500">{rep.location}</td>
+                          <td className="py-3.5 px-5 text-gray-400 whitespace-nowrap">
+                            {rep.date_observed ? String(rep.date_observed).slice(0, 10) : '—'}
+                          </td>
+                          <td className="py-3.5 px-5">
+                            {rep.photo_url ? (
+                              <button
+                                onClick={() => setSelectedPhotoPreview(rep.photo_url)}
+                                className="px-2 py-1 rounded-lg bg-teal-500/15 text-teal-600 dark:text-teal-400 hover:bg-teal-500/25 border border-teal-500/30 flex items-center gap-1 cursor-pointer transition-colors"
+                              >
+                                <ImageIcon className="w-3.5 h-3.5" />
+                                <span>Evidence</span>
+                              </button>
+                            ) : (
+                              <span className="text-gray-400 text-[11px]">No photo</span>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-5">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                              rep.status === 'Resolved'
+                                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                                : rep.status === 'Pending'
+                                  ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
+                                  : rep.status === 'In Progress'
+                                    ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30'
+                                    : rep.status === 'Under Review'
+                                      ? 'bg-yellow-500/15 text-yellow-600 dark:text-yellow-400 border border-yellow-500/30'
+                                      : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30'
+                            }`}>
+                              {rep.status}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-5 text-right">
+                            <button
+                              onClick={() => handleOpenReportReview(rep)}
+                              className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs cursor-pointer transition-colors shadow-xs"
+                            >
+                              Action
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* 5. CAMPAIGN MANAGEMENT */}
+          {activeTab === 'campaigns' && (
+            <CampaignManagementView isDarkMode={isDarkMode} />
+          )}
+
+          {/* 6. OVERVIEW ANALYTICS SUBPAGES (7 DEDICATED PAGES) */}
+          {activeTab === 'analytics-waste' && (
+            <WasteRecyclingAnalytics isDarkMode={isDarkMode} />
+          )}
+
+          {activeTab === 'analytics-carbon' && (
+            <CarbonImpactAnalytics isDarkMode={isDarkMode} />
+          )}
+
+          {activeTab === 'analytics-water-energy' && (
+            <WaterEnergyAnalytics isDarkMode={isDarkMode} />
+          )}
+
+          {activeTab === 'analytics-categories' && (
+            <CategoryWiseImpact isDarkMode={isDarkMode} />
+          )}
+
+          {activeTab === 'analytics-participation' && (
+            <CampusParticipation isDarkMode={isDarkMode} />
+          )}
+
+          {activeTab === 'analytics-campaigns' && (
+            <CampaignPerformanceAnalytics isDarkMode={isDarkMode} />
+          )}
+
+          {activeTab === 'analytics-reports' && (
+            <EnvironmentalReportsAnalytics isDarkMode={isDarkMode} />
+          )}
+
+          {/* 7. POINTS MANAGEMENT */}
+          {activeTab === 'points' && (
+            <PointsManagementView isDarkMode={isDarkMode} />
+          )}
+
+          {/* 8. AUDIT LOGS */}
+          {activeTab === 'audit-logs' && (
+            <AuditLogsView isDarkMode={isDarkMode} />
+          )}
+        </main>
+      </div>
+
+      {/* ========================================================================= */}
+      {/* REVIEW & PHOTO MODALS */}
+      {/* ========================================================================= */}
       {/* Activity Review Modal */}
       <AnimatePresence>
         {selectedActivity && (
@@ -878,7 +1130,7 @@ export default function AdminDashboard({
                       isDarkMode ? 'bg-[#071B15] border-[#1E4336] text-white' : 'bg-white border-gray-200 text-gray-900'
                     }`}
                   >
-                    <option value="Approved">Approved (Awards 100 Eco Points)</option>
+                    <option value="Approved">Approved (Awards 40-100 Eco Points)</option>
                     <option value="Under Review">Under Review</option>
                     <option value="Rejected">Rejected</option>
                     <option value="Pending">Pending</option>
@@ -936,7 +1188,7 @@ export default function AdminDashboard({
         )}
       </AnimatePresence>
 
-      {/* Report Review Modal */}
+      {/* Report Action Modal */}
       <AnimatePresence>
         {selectedReport && (
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -1008,7 +1260,7 @@ export default function AdminDashboard({
                 )}
               </div>
 
-              {/* Report Review Controls */}
+              {/* Review Controls */}
               {repReviewError && (
                 <div className="mb-3 p-2 rounded-xl bg-red-500/15 border border-red-500/30 text-rose-500 text-xs">
                   {repReviewError}

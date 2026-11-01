@@ -388,6 +388,19 @@ export async function updateActivityStatus(req, res) {
       ]
     );
 
+    // Record in admin audit logs
+    const actionType = status === 'Approved' ? 'APPROVE_ACTIVITY' : (status === 'Rejected' ? 'REJECT_ACTIVITY' : 'UPDATE_ACTIVITY_STATUS');
+    await connection.query(
+      `INSERT INTO admin_audit_logs (admin_id, action_type, target_type, target_id, description)
+       VALUES (?, ?, 'activity', ?, ?)`,
+      [
+        adminId,
+        actionType,
+        `A#${activityId}`,
+        `${status === 'Approved' ? 'Approved' : (status === 'Rejected' ? 'Rejected' : 'Reviewed')} activity – ${currentActivity.activity_name} (A#${activityId})`,
+      ]
+    );
+
     await connection.commit();
 
     const [updatedRows] = await connection.query(
