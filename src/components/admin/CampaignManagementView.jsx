@@ -69,6 +69,8 @@ export default function CampaignManagementView({ isDarkMode = false }) {
   const [formStatus, setFormStatus] = useState('Upcoming');
   const [formStartDate, setFormStartDate] = useState('');
   const [formEndDate, setFormEndDate] = useState('');
+  const [formRegistrationStartDate, setFormRegistrationStartDate] = useState('');
+  const [formRegistrationEndDate, setFormRegistrationEndDate] = useState('');
   const [formLocation, setFormLocation] = useState('Main Campus Quadrangle');
   const [formOrganizer, setFormOrganizer] = useState('EcoTrack Campus Green Team');
   const [formTargetParticipants, setFormTargetParticipants] = useState('100');
@@ -117,6 +119,8 @@ export default function CampaignManagementView({ isDarkMode = false }) {
     setFormStatus('Upcoming');
     setFormStartDate(new Date().toISOString().split('T')[0]);
     setFormEndDate('');
+    setFormRegistrationStartDate('');
+    setFormRegistrationEndDate('');
     setFormLocation('Main Campus Quadrangle');
     setFormOrganizer('EcoTrack Campus Green Team');
     setFormTargetParticipants('100');
@@ -134,6 +138,8 @@ export default function CampaignManagementView({ isDarkMode = false }) {
     setFormStatus(camp.status);
     setFormStartDate(camp.start_date || '');
     setFormEndDate(camp.end_date || '');
+    setFormRegistrationStartDate(camp.registration_start_date || camp.registrationStartDate || '');
+    setFormRegistrationEndDate(camp.registration_end_date || camp.registrationEndDate || '');
     setFormLocation(camp.location || 'Main Campus');
     setFormOrganizer(camp.organizer || 'EcoTrack Team');
     setFormTargetParticipants(String(camp.target_participants || 100));
@@ -162,6 +168,8 @@ export default function CampaignManagementView({ isDarkMode = false }) {
           status: formStatus,
           startDate: formStartDate,
           endDate: formEndDate,
+          registrationStartDate: formRegistrationStartDate || null,
+          registrationEndDate: formRegistrationEndDate || null,
           location: formLocation.trim(),
           organizer: formOrganizer.trim(),
           targetParticipants: parseInt(formTargetParticipants, 10) || 100,
@@ -182,6 +190,8 @@ export default function CampaignManagementView({ isDarkMode = false }) {
           status: formStatus,
           startDate: formStartDate,
           endDate: formEndDate,
+          registrationStartDate: formRegistrationStartDate || null,
+          registrationEndDate: formRegistrationEndDate || null,
           location: formLocation.trim(),
           organizer: formOrganizer.trim(),
           targetParticipants: parseInt(formTargetParticipants, 10) || 100,
@@ -972,6 +982,35 @@ export default function CampaignManagementView({ isDarkMode = false }) {
                     type="date"
                     value={formEndDate}
                     onChange={(e) => setFormEndDate(e.target.value)}
+                    className={`w-full p-2.5 rounded-xl border focus:outline-none ${
+                      isDarkMode ? 'bg-[#071F17] border-[#1E4336] text-white' : 'bg-[#F9FAF8] border-gray-200 text-gray-800'
+                    }`}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-gray-700 dark:text-gray-300 mb-1 text-xs">
+                    Registration Opens (Optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={formRegistrationStartDate}
+                    onChange={(e) => setFormRegistrationStartDate(e.target.value)}
+                    className={`w-full p-2.5 rounded-xl border focus:outline-none ${
+                      isDarkMode ? 'bg-[#071F17] border-[#1E4336] text-white' : 'bg-[#F9FAF8] border-gray-200 text-gray-800'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-gray-700 dark:text-gray-300 mb-1 text-xs">
+                    Registration Closes (Optional)
+                  </label>
+                  <input
+                    type="date"
+                    value={formRegistrationEndDate}
+                    onChange={(e) => setFormRegistrationEndDate(e.target.value)}
                     className={`w-full p-2.5 rounded-xl border focus:outline-none ${
                       isDarkMode ? 'bg-[#071F17] border-[#1E4336] text-white' : 'bg-[#F9FAF8] border-gray-200 text-gray-800'
                     }`}

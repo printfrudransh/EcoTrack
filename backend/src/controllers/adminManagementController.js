@@ -111,6 +111,8 @@ export async function createAdminCampaign(req, res) {
       status = 'Upcoming',
       startDate,
       endDate,
+      registrationStartDate,
+      registrationEndDate,
       time,
       location,
       organizer,
@@ -130,8 +132,9 @@ export async function createAdminCampaign(req, res) {
     await connection.query(`
       INSERT INTO campaigns (
         campaign_id, title, category, status, start_date, end_date,
+        registration_start_date, registration_end_date,
         time, location, organizer, description, target_participants, impact_goal
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       campaignId,
       title.trim(),
@@ -139,6 +142,8 @@ export async function createAdminCampaign(req, res) {
       status,
       startDate || new Date().toISOString().split('T')[0],
       endDate || null,
+      registrationStartDate || null,
+      registrationEndDate || null,
       time || 'All Day',
       location || 'Campus Quad',
       organizer || 'Campus Sustainability Council',
@@ -178,7 +183,21 @@ export async function updateAdminCampaign(req, res) {
   try {
     const campaignId = req.params.id;
     const adminId = req.session.user.userId;
-    const { status, title, description, targetParticipants, impactGoal } = req.body;
+    const {
+      status,
+      title,
+      category,
+      startDate,
+      endDate,
+      registrationStartDate,
+      registrationEndDate,
+      time,
+      location,
+      organizer,
+      description,
+      targetParticipants,
+      impactGoal,
+    } = req.body;
 
     const [existing] = await connection.query(`SELECT * FROM campaigns WHERE campaign_id = ?`, [campaignId]);
     if (existing.length === 0) {
@@ -188,6 +207,14 @@ export async function updateAdminCampaign(req, res) {
     const cur = existing[0];
     const newStatus = status || cur.status;
     const newTitle = title ? title.trim() : cur.title;
+    const newCategory = category !== undefined ? category.trim() : cur.category;
+    const newStartDate = startDate !== undefined ? startDate : cur.start_date;
+    const newEndDate = endDate !== undefined ? endDate : cur.end_date;
+    const newRegStartDate = registrationStartDate !== undefined ? (registrationStartDate || null) : cur.registration_start_date;
+    const newRegEndDate = registrationEndDate !== undefined ? (registrationEndDate || null) : cur.registration_end_date;
+    const newTime = time !== undefined ? time.trim() : cur.time;
+    const newLocation = location !== undefined ? location.trim() : cur.location;
+    const newOrganizer = organizer !== undefined ? organizer.trim() : cur.organizer;
     const newDesc = description !== undefined ? description : cur.description;
     const newTarget = targetParticipants !== undefined ? parseInt(targetParticipants, 10) : cur.target_participants;
     const newGoal = impactGoal !== undefined ? impactGoal : cur.impact_goal;
@@ -198,11 +225,34 @@ export async function updateAdminCampaign(req, res) {
       UPDATE campaigns SET
         status = ?,
         title = ?,
+        category = ?,
+        start_date = ?,
+        end_date = ?,
+        registration_start_date = ?,
+        registration_end_date = ?,
+        time = ?,
+        location = ?,
+        organizer = ?,
         description = ?,
         target_participants = ?,
         impact_goal = ?
       WHERE campaign_id = ?
-    `, [newStatus, newTitle, newDesc, newTarget, newGoal, campaignId]);
+    `, [
+      newStatus,
+      newTitle,
+      newCategory,
+      newStartDate,
+      newEndDate,
+      newRegStartDate,
+      newRegEndDate,
+      newTime,
+      newLocation,
+      newOrganizer,
+      newDesc,
+      newTarget,
+      newGoal,
+      campaignId,
+    ]);
 
     // Insert audit log
     await connection.query(`

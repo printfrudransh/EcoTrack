@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   getPublicCampaigns,
+  getCampaignById,
   getMyCampaigns,
   joinCampaign,
   cancelCampaignParticipation,
@@ -15,10 +16,13 @@ router.get('/', getPublicCampaigns);
 // 2. Get current student's joined campaigns
 router.get('/my', requireAuth, getMyCampaigns);
 
-// 3. Register student for a campaign
+// 3. Get single campaign details with live registration status
+router.get('/:id', getCampaignById);
+
+// 4. Register student for a campaign
 router.post('/:id/join', requireAuth, joinCampaign);
 
-// 4. Cancel registration
+// 5. Cancel registration
 router.post('/:id/cancel', requireAuth, cancelCampaignParticipation);
 
 export default router;

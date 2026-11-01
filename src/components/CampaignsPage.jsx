@@ -11,7 +11,8 @@ import {
   Clock,
   Sparkles,
   X,
-  Target
+  Target,
+  AlertCircle
 } from 'lucide-react';
 import {
   OFFICIAL_CAMPAIGNS,
@@ -73,13 +74,30 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
     return joinedSet.has(campId);
   };
 
+  const getCampaignRegState = (camp) => {
+    const rawSt = (camp.dbStatus || camp.status || '').toLowerCase();
+    const isCompleted = rawSt === 'completed' || camp.registrationState === 'completed';
+    const isCancelled = rawSt === 'cancelled' || camp.registrationState === 'cancelled';
+    const isNotOpen = camp.registrationState === 'not_open';
+    const isClosed = camp.registrationState === 'closed';
+    const isOpen = camp.isRegistrationOpen ?? (camp.registrationState === 'open' || (!isCompleted && !isCancelled && !isNotOpen && !isClosed));
+
+    return {
+      rawSt,
+      isCompleted,
+      isCancelled,
+      isNotOpen,
+      isClosed,
+      isOpen,
+    };
+  };
+
   const handleJoin = async (camp) => {
     const campId = camp.id || camp.campaign_id;
     try {
       const res = await joinCampaignApi(campId);
       if (res.success) {
         setJoinedSet((prev) => new Set([...prev, campId]));
-        // update local counts in state
         setCampaignsList((prev) =>
           prev.map((c) =>
             (c.id === campId || c.campaign_id === campId)
@@ -100,20 +118,24 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
         onToast?.({
           type: 'success',
           title: 'Joined Campaign!',
-          message: `You are registered for "${camp.title}". View in Settings → My Campaign History.`,
+          message: res.message || `You are registered for "${camp.title}". View in Settings → My Campaign History.`,
         });
       } else {
-        // Fallback
-        const record = joinCampaign(camp, user);
-        if (record) {
-          setJoinedSet((prev) => new Set([...prev, campId]));
-        }
+        // Surface the explicit validation message from the backend API
+        onToast?.({
+          type: 'error',
+          title: 'Registration Rejected',
+          message: res.error || 'Could not register for campaign.',
+        });
+        loadCampaigns();
       }
-    } catch {
-      const record = joinCampaign(camp, user);
-      if (record) {
-        setJoinedSet((prev) => new Set([...prev, campId]));
-      }
+    } catch (err) {
+      onToast?.({
+        type: 'error',
+        title: 'Registration Error',
+        message: err.message || 'Could not register for campaign.',
+      });
+      loadCampaigns();
     }
   };
 
@@ -160,13 +182,21 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
     const st = (camp.status || camp.dbStatus || '').toLowerCase();
     if (activeFilter === 'Completed') return st === 'completed';
     if (activeFilter === 'Upcoming') return st === 'upcoming';
+    if (activeFilter === 'Cancelled') return st === 'cancelled';
     return st === 'ongoing' || st === 'active';
   });
+
+  const availableTabs = [
+    'Ongoing',
+    'Upcoming',
+    'Completed',
+    ...(campaignsList.some(c => (c.status || c.dbStatus || '').toLowerCase() === 'cancelled') ? ['Cancelled'] : [])
+  ];
 
   return (
     <div className="w-full font-['Plus_Jakarta_Sans',sans-serif]">
 
-      {/* Page Header (Screen 7 Match) */}
+      {/* Page Header */}
       <div className="mb-7">
         <span className="text-[11px] font-bold text-[#16A34A] tracking-[0.25em] uppercase font-['Outfit'] block mb-1.5">
           ENVIRONMENTAL CAMPAIGNS
@@ -186,9 +216,9 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
         </p>
       </div>
 
-      {/* Filter Tabs (Screen 7: Ongoing, Upcoming, Completed) */}
-      <div className="flex items-center gap-2 mb-8">
-        {['Ongoing', 'Upcoming', 'Completed'].map((tab) => (
+      {/* Filter Tabs (Ongoing, Upcoming, Completed) */}
+      <div className="flex items-center gap-2 mb-8 flex-wrap">
+        {availableTabs.map((tab) => (
           <button
             key={tab}
             onClick={() => setActiveFilter(tab)}
@@ -205,7 +235,7 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
         ))}
       </div>
 
-      {/* Campaigns Grid (Screen 7 Cards) */}
+      {/* Campaigns Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {filteredCampaigns.map((camp) => {
           const campId = camp.id || camp.campaign_id;
@@ -215,6 +245,7 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
             : ((camp.baseParticipantsCount || 0) + (registered ? 1 : 0));
           const cardImg = camp.image || getCampaignImage(camp.category);
           const displayDate = camp.date || camp.startDate || 'Upcoming';
+          const { isCompleted, isCancelled, isNotOpen, isClosed, isOpen, rawSt } = getCampaignRegState(camp);
 
           return (
             <motion.div
@@ -277,21 +308,92 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
                     View Details
                   </button>
 
-                  {registered ? (
-                    <button
-                      onClick={() => handleCancel(campId, camp.title)}
-                      className="text-xs text-rose-500 hover:text-rose-600 font-semibold cursor-pointer"
-                    >
-                      Leave
-                    </button>
-                  ) : (
-                    <button
-                      onClick={() => handleJoin(camp)}
-                      className="px-3.5 py-1.5 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
-                    >
-                      Join
-                    </button>
-                  )}
+                  {/* Card Action Controls: Strictly follow validation rules */}
+                  {(() => {
+                    // 1. Completed campaign -> Never allow joining, show Completed label
+                    if (isCompleted) {
+                      return (
+                        <span className="px-3 py-1.5 rounded-full text-xs font-bold bg-[#E0F2FE] text-[#0284C7] border border-[#BAE6FD] dark:bg-[#0369A1]/20 dark:text-[#38BDF8] dark:border-[#0369A1]/40 flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Completed</span>
+                        </span>
+                      );
+                    }
+
+                    // 2. Cancelled campaign -> Never allow joining, show Cancelled label
+                    if (isCancelled) {
+                      return (
+                        <span className="px-3 py-1.5 rounded-full text-xs font-bold bg-rose-50 text-rose-500 border border-rose-200 dark:bg-rose-950/30 dark:text-rose-400 dark:border-rose-900/50 flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          <span>Cancelled</span>
+                        </span>
+                      );
+                    }
+
+                    // 3. Already joined active campaign -> Allow student to Leave
+                    if (registered) {
+                      return (
+                        <button
+                          onClick={() => handleCancel(campId, camp.title)}
+                          className="text-xs text-rose-500 hover:text-rose-600 font-semibold cursor-pointer"
+                        >
+                          Leave
+                        </button>
+                      );
+                    }
+
+                    // 4. Upcoming campaigns
+                    if (rawSt === 'upcoming') {
+                      if (isNotOpen) {
+                        return (
+                          <span className="px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-400 dark:border-amber-900/50">
+                            Registration Not Open
+                          </span>
+                        );
+                      }
+                      if (isClosed) {
+                        return (
+                          <span className="px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-500 border border-gray-200 dark:bg-[#0D231C] dark:text-gray-400 dark:border-[#1E4336]">
+                            Registration Closed
+                          </span>
+                        );
+                      }
+                      return (
+                        <button
+                          onClick={() => handleJoin(camp)}
+                          className="px-3.5 py-1.5 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+                        >
+                          Join Campaign
+                        </button>
+                      );
+                    }
+
+                    // 5. Active campaigns
+                    if (isClosed) {
+                      return (
+                        <span className="px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-500 border border-gray-200 dark:bg-[#0D231C] dark:text-gray-400 dark:border-[#1E4336]">
+                          Registration Closed
+                        </span>
+                      );
+                    }
+
+                    if (isOpen) {
+                      return (
+                        <button
+                          onClick={() => handleJoin(camp)}
+                          className="px-3.5 py-1.5 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold transition-all shadow-xs cursor-pointer"
+                        >
+                          Join Campaign
+                        </button>
+                      );
+                    }
+
+                    return (
+                      <span className="px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-500 border border-gray-200 dark:bg-[#0D231C] dark:text-gray-400 dark:border-[#1E4336]">
+                        Registration Closed
+                      </span>
+                    );
+                  })()}
                 </div>
               </div>
             </motion.div>
@@ -345,6 +447,18 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
                   <Calendar className="w-4 h-4 text-[#16A34A]" />
                   <span><strong>Date & Time:</strong> {selectedCampaignForModal.date || selectedCampaignForModal.startDate || 'Upcoming'} • {selectedCampaignForModal.time || 'All Day'}</span>
                 </div>
+                {selectedCampaignForModal.endDate && (
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-[#16A34A]" />
+                    <span><strong>End Date:</strong> {selectedCampaignForModal.endDate}</span>
+                  </div>
+                )}
+                {selectedCampaignForModal.registrationEndDate && (
+                  <div className="flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-[#16A34A]" />
+                    <span><strong>Registration Closes:</strong> {selectedCampaignForModal.registrationEndDate}</span>
+                  </div>
+                )}
                 <div className="flex items-center gap-2">
                   <MapPin className="w-4 h-4 text-[#16A34A]" />
                   <span><strong>Meeting Location:</strong> {selectedCampaignForModal.location || 'Campus'}</span>
@@ -363,27 +477,80 @@ export default function CampaignsPage({ user, onToast, isDarkMode = false }) {
                   Close
                 </button>
 
-                {isJoined(selectedCampaignForModal.id || selectedCampaignForModal.campaign_id) ? (
-                  <button
-                    onClick={() => {
-                      handleCancel(selectedCampaignForModal.id || selectedCampaignForModal.campaign_id, selectedCampaignForModal.title);
-                      setSelectedCampaignForModal(null);
-                    }}
-                    className="px-5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 text-xs font-bold cursor-pointer"
-                  >
-                    Cancel Registration
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => {
-                      handleJoin(selectedCampaignForModal);
-                      setSelectedCampaignForModal(null);
-                    }}
-                    className="px-5 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold shadow-md cursor-pointer"
-                  >
-                    Join Campaign
-                  </button>
-                )}
+                {(() => {
+                  const modalCamp = selectedCampaignForModal;
+                  const modalCampId = modalCamp.id || modalCamp.campaign_id;
+                  const modalRegistered = isJoined(modalCampId);
+                  const { isCompleted, isCancelled, isNotOpen, isClosed, isOpen, rawSt } = getCampaignRegState(modalCamp);
+
+                  if (isCompleted) {
+                    return (
+                      <span className="px-4 py-2 rounded-xl text-xs font-bold bg-[#E0F2FE] text-[#0284C7] border border-[#BAE6FD] dark:bg-[#0369A1]/20 dark:text-[#38BDF8] dark:border-[#0369A1]/40 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Campaign Completed</span>
+                      </span>
+                    );
+                  }
+
+                  if (isCancelled) {
+                    return (
+                      <span className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-500 border border-rose-200 dark:bg-rose-950/30 dark:text-rose-400 dark:border-rose-900/50 flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>Campaign Cancelled</span>
+                      </span>
+                    );
+                  }
+
+                  if (modalRegistered) {
+                    return (
+                      <button
+                        onClick={() => {
+                          handleCancel(modalCampId, modalCamp.title);
+                          setSelectedCampaignForModal(null);
+                        }}
+                        className="px-5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-600 dark:text-rose-400 text-xs font-bold cursor-pointer hover:bg-rose-100 transition-colors"
+                      >
+                        Cancel Registration
+                      </button>
+                    );
+                  }
+
+                  if (rawSt === 'upcoming' && isNotOpen) {
+                    return (
+                      <span className="px-4 py-2 rounded-xl text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-400 dark:border-amber-900/50">
+                        Registration Not Open
+                      </span>
+                    );
+                  }
+
+                  if (isClosed) {
+                    return (
+                      <span className="px-4 py-2 rounded-xl text-xs font-semibold bg-gray-100 text-gray-500 border border-gray-200 dark:bg-[#0D231C] dark:text-gray-400 dark:border-[#1E4336]">
+                        Registration Closed
+                      </span>
+                    );
+                  }
+
+                  if (isOpen) {
+                    return (
+                      <button
+                        onClick={() => {
+                          handleJoin(modalCamp);
+                          setSelectedCampaignForModal(null);
+                        }}
+                        className="px-5 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold shadow-md cursor-pointer transition-all"
+                      >
+                        Join Campaign
+                      </button>
+                    );
+                  }
+
+                  return (
+                    <span className="px-4 py-2 rounded-xl text-xs font-semibold bg-gray-100 text-gray-500 border border-gray-200 dark:bg-[#0D231C] dark:text-gray-400 dark:border-[#1E4336]">
+                      Registration Closed
+                    </span>
+                  );
+                })()}
               </div>
             </motion.div>
           </div>

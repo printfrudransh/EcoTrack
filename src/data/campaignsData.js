@@ -98,6 +98,12 @@ export function isUserJoinedCampaign(campaignId, userOrId) {
 
 export function joinCampaign(campaignObj, userOrId) {
   try {
+    const rawStatus = (campaignObj?.status || campaignObj?.dbStatus || '').toLowerCase();
+    if (rawStatus === 'completed' || rawStatus === 'cancelled' || campaignObj?.registrationState === 'completed' || campaignObj?.registrationState === 'cancelled') {
+      console.warn('[CampaignsData] Cannot join completed or cancelled campaign');
+      return null;
+    }
+
     const key = getUserCampaignsStorageKey(userOrId);
     const current = getJoinedCampaigns(userOrId);
     const uid = typeof userOrId === 'object' ? (userOrId.userId || userOrId.id || userOrId.email) : userOrId;

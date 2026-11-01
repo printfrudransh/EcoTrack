@@ -194,6 +194,8 @@ export async function initializeDatabase() {
         status ENUM('Upcoming', 'Active', 'Completed', 'Cancelled') NOT NULL DEFAULT 'Active',
         start_date VARCHAR(50) NOT NULL,
         end_date VARCHAR(50) DEFAULT NULL,
+        registration_start_date VARCHAR(50) DEFAULT NULL,
+        registration_end_date VARCHAR(50) DEFAULT NULL,
         time VARCHAR(100) DEFAULT NULL,
         location VARCHAR(255) DEFAULT 'Campus',
         organizer VARCHAR(255) DEFAULT 'Campus Sustainability Team',
@@ -206,6 +208,16 @@ export async function initializeDatabase() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
+    // Ensure registration date columns exist in campaigns
+    const [campCols] = await connection.query(`SHOW COLUMNS FROM campaigns`);
+    const campColNames = campCols.map((c) => c.Field);
+    if (!campColNames.includes('registration_start_date')) {
+      await connection.query(`ALTER TABLE campaigns ADD COLUMN registration_start_date VARCHAR(50) DEFAULT NULL AFTER end_date`);
+    }
+    if (!campColNames.includes('registration_end_date')) {
+      await connection.query(`ALTER TABLE campaigns ADD COLUMN registration_end_date VARCHAR(50) DEFAULT NULL AFTER registration_start_date`);
+    }
+
     // 7. Campaign Participants Table
     await connection.query(`
       CREATE TABLE IF NOT EXISTS campaign_participants (
@@ -217,10 +229,18 @@ export async function initializeDatabase() {
         joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_cp_user (user_id),
         INDEX idx_cp_camp (campaign_id),
+        UNIQUE KEY uk_cp_camp_user (campaign_id, user_id),
         FOREIGN KEY (campaign_id) REFERENCES campaigns(campaign_id) ON DELETE CASCADE,
         FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
+
+    // Ensure unique key uk_cp_camp_user exists in campaign_participants
+    const [cpIndexes] = await connection.query(`SHOW INDEX FROM campaign_participants`);
+    const cpIndexNames = cpIndexes.map((i) => i.Key_name);
+    if (!cpIndexNames.includes('uk_cp_camp_user')) {
+      await connection.query(`ALTER TABLE campaign_participants ADD UNIQUE KEY uk_cp_camp_user (campaign_id, user_id)`);
+    }
 
     // 8. Admin Audit Logs Table
     await connection.query(`

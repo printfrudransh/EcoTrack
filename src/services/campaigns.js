@@ -48,6 +48,28 @@ export async function fetchMyCampaignsApi() {
 }
 
 /**
+ * Fetch a single campaign by ID with live participant counts and registration eligibility
+ */
+export async function fetchCampaignByIdApi(campaignId) {
+  try {
+    const res = await fetch(`${API_BASE}/${campaignId}`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      return { success: true, campaign: data.campaign };
+    }
+    const errData = await res.json().catch(() => ({}));
+    return { success: false, error: errData.error || 'Could not fetch campaign.' };
+  } catch (err) {
+    console.error('[Campaigns Service] fetchCampaignByIdApi error:', err);
+    return { success: false, error: err.message || 'Network error' };
+  }
+}
+
+/**
  * Register current authenticated student for a campaign in MySQL
  */
 export async function joinCampaignApi(campaignId) {

@@ -354,7 +354,7 @@ export default function SettingsPage({
 
                   <div className="flex items-center gap-3 self-end sm:self-center">
                     {getParticipationBadge(camp.participationStatus)}
-                    {camp.participationStatus === 'Active' && (
+                    {camp.participationStatus === 'Active' && camp.campaignStatus !== 'Completed' && (
                       <button
                         onClick={() => handleCancelParticipation(camp.campaignId, camp.campaignName)}
                         className="text-xs text-gray-400 hover:text-red-500 font-medium transition-colors cursor-pointer"
