@@ -40,6 +40,7 @@ import {
   bulkActivityActionApi,
   fetchActivityHistoryApi,
 } from '../../services/activities';
+import { previewActivityPointsApi } from '../../services/adminPoints';
 
 // 5 EcoTrack Categories
 const CATEGORY_CONFIG = {
@@ -106,6 +107,8 @@ export default function ActivityVerificationView({ isDarkMode = false }) {
   const [activeDrawerActivity, setActiveDrawerActivity] = useState(null);
   const [activityHistoryLogs, setActivityHistoryLogs] = useState([]);
   const [drawerHistoryLoading, setDrawerHistoryLoading] = useState(false);
+  const [pointsPreview, setPointsPreview] = useState(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
 
   // Modal actions in drawer
   const [confirmApproveModal, setConfirmApproveModal] = useState(false);
@@ -156,24 +159,34 @@ export default function ActivityVerificationView({ isDarkMode = false }) {
     loadData();
   }, [selectedCategory, selectedDepartment, selectedStatus, selectedDateRange]);
 
-  // Load history logs when an activity is opened in drawer
+  // Load history logs and points preview when an activity is opened in drawer
   const handleOpenDrawer = async (act) => {
     setActiveDrawerActivity(act);
     setDrawerHistoryLoading(true);
     setActionError('');
+    setPreviewLoading(true);
+    setPointsPreview(null);
     try {
-      const history = await fetchActivityHistoryApi(act.activity_id);
+      const [history, previewRes] = await Promise.all([
+        fetchActivityHistoryApi(act.activity_id).catch(() => []),
+        previewActivityPointsApi(act.category_id, act.activity_name, act.quantity).catch(() => null),
+      ]);
       setActivityHistoryLogs(history || []);
+      if (previewRes && previewRes.success) {
+        setPointsPreview(previewRes.data);
+      }
     } catch (err) {
-      console.error('Failed to load activity history:', err);
+      console.error('Failed to load activity drawer details:', err);
     } finally {
       setDrawerHistoryLoading(false);
+      setPreviewLoading(false);
     }
   };
 
   // Close drawer
   const handleCloseDrawer = () => {
     setActiveDrawerActivity(null);
+    setPointsPreview(null);
     setConfirmApproveModal(false);
     setConfirmRejectModal(false);
     setConfirmCorrectionModal(false);
@@ -1137,7 +1150,65 @@ export default function ActivityVerificationView({ isDarkMode = false }) {
                   </div>
                 </div>
 
-                {/* Section C: Evidence */}
+                {/* Section C: Dynamic Points Calculation Preview (Connected to MySQL Rules Engine) */}
+                <div className={`p-4 rounded-2xl border ${
+                  isDarkMode ? 'bg-[#071F17] border-[#1E4336]' : 'bg-[#F0FDF4] border-emerald-200'
+                }`}>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                      Points Award Preview (Live MySQL Rule)
+                    </span>
+                    {pointsPreview?.rule_version && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                        Rule v{pointsPreview.rule_version}
+                      </span>
+                    )}
+                  </div>
+
+                  {previewLoading ? (
+                    <div className="py-3 text-center text-xs text-gray-500">Calculating reward from MySQL rules...</div>
+                  ) : pointsPreview ? (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <span className="text-xs font-bold text-gray-900 dark:text-white">
+                            {pointsPreview.activity_name}
+                          </span>
+                          <span className="text-[11px] text-gray-500 dark:text-gray-400 block">
+                            Method: {pointsPreview.reward_method === 'quantity_based' ? 'Quantity-Based' : 'Fixed'}
+                            {pointsPreview.reward_method === 'quantity_based' ? ` (${pointsPreview.points_per_unit} pts/${pointsPreview.unit})` : ` (${pointsPreview.fixed_points} pts)`}
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-lg font-extrabold text-emerald-600 dark:text-emerald-400">
+                            +{pointsPreview.calculated_points} pts
+                          </span>
+                          <span className="text-[10px] text-gray-400 block">
+                            {pointsPreview.is_capped ? 'Capped at Max' : 'To be awarded'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="p-2.5 rounded-xl bg-white dark:bg-[#0B231B] border border-emerald-100 dark:border-[#1E4336] text-[11px] font-mono text-emerald-800 dark:text-emerald-300">
+                        {pointsPreview.calculation_details}
+                      </div>
+
+                      {pointsPreview.maximum_points && (
+                        <p className="text-[10px] text-gray-500">
+                          Max points cap: {pointsPreview.maximum_points} pts
+                          {pointsPreview.minimum_quantity ? ` • Min quantity: ${pointsPreview.minimum_quantity} ${pointsPreview.unit}` : ''}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="p-3 text-xs text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 rounded-xl">
+                      Standard fixed points will be awarded upon approval.
+                    </div>
+                  )}
+                </div>
+
+                {/* Section D: Evidence */}
                 <div className={`p-4 rounded-2xl border ${
                   isDarkMode ? 'bg-[#071F17] border-[#1E4336]' : 'bg-[#F8FAF7] border-[#E2E8F0]'
                 }`}>
@@ -1257,7 +1328,7 @@ export default function ActivityVerificationView({ isDarkMode = false }) {
                         Confirm Approval & Award Points
                       </h4>
                       <span className="text-[11px] font-extrabold text-emerald-600 dark:text-emerald-400">
-                        +40 Eco Points
+                        +{pointsPreview?.calculated_points != null ? pointsPreview.calculated_points : (activeDrawerActivity.points_awarded || 0)} Eco Points
                       </span>
                     </div>
                     <textarea

@@ -45,6 +45,7 @@ import CampaignPerformanceAnalytics from './admin/analytics/CampaignPerformanceA
 import EnvironmentalReportsAnalytics from './admin/analytics/EnvironmentalReportsAnalytics';
 import CampaignManagementView from './admin/CampaignManagementView';
 import PointsManagementView from './admin/PointsManagementView';
+import UserManagementView from './admin/UserManagementView';
 import AuditLogsView from './admin/AuditLogsView';
 import CampusIllustration from './admin/CampusIllustration';
 
@@ -658,86 +659,7 @@ export default function AdminDashboard({
 
           {/* 3. USER MANAGEMENT */}
           {activeTab === 'users' && (
-            <div className={`rounded-3xl border overflow-hidden ${
-              isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#E2E8F0]'
-            }`}>
-              <div className="p-6 border-b border-gray-200 dark:border-[#1E4336] flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-xl font-bold font-['Outfit']">Registered Campus Members</h2>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                    Directory of registered students and administrators stored in MySQL
-                  </p>
-                </div>
-
-                <div className="relative w-full sm:w-64">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                  <input
-                    type="text"
-                    placeholder="Search name, department, role..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className={`w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border focus:outline-none ${
-                      isDarkMode
-                        ? 'bg-[#071B15] border-[#1E4336] text-white'
-                        : 'bg-[#F8FAF7] border-gray-200 text-gray-900'
-                    }`}
-                  />
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className={`border-b ${
-                    isDarkMode ? 'bg-[#071B15] border-[#1E4336] text-gray-400' : 'bg-gray-50 border-gray-200 text-gray-600'
-                  }`}>
-                    <tr>
-                      <th className="py-3 px-5 font-semibold">User ID</th>
-                      <th className="py-3 px-5 font-semibold">Full Name</th>
-                      <th className="py-3 px-5 font-semibold">Email</th>
-                      <th className="py-3 px-5 font-semibold">College</th>
-                      <th className="py-3 px-5 font-semibold">Department</th>
-                      <th className="py-3 px-5 font-semibold">Role</th>
-                      <th className="py-3 px-5 font-semibold text-right">Points</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200 dark:divide-[#1E4336]">
-                    {loading ? (
-                      <tr>
-                        <td colSpan={7} className="py-8 text-center text-gray-400">Loading campus members from MySQL...</td>
-                      </tr>
-                    ) : filteredUsers.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="py-8 text-center text-gray-400">No users match this search criteria.</td>
-                      </tr>
-                    ) : (
-                      filteredUsers.map((u) => (
-                        <tr key={u.user_id || u.id} className="hover:bg-teal-500/5 transition-colors">
-                          <td className="py-3.5 px-5 font-mono text-gray-400">#{u.user_id || u.id}</td>
-                          <td className="py-3.5 px-5 font-semibold text-gray-900 dark:text-white">
-                            {u.full_name || u.name}
-                          </td>
-                          <td className="py-3.5 px-5 text-gray-600 dark:text-gray-300">{u.email}</td>
-                          <td className="py-3.5 px-5 text-gray-500">{u.college || u.institution || '—'}</td>
-                          <td className="py-3.5 px-5 text-gray-500">{u.department || 'General Campus'}</td>
-                          <td className="py-3.5 px-5">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                              u.role === 'admin'
-                                ? 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30'
-                                : 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30'
-                            }`}>
-                              {u.role || 'student'}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-5 text-right font-extrabold text-emerald-600">
-                            {u.points || 0} pts
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <UserManagementView isDarkMode={isDarkMode} />
           )}
 
           {/* 4. REPORTS MANAGEMENT */}

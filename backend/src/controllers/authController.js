@@ -250,9 +250,32 @@ export async function logout(req, res) {
  */
 export async function getLeaderboard(req, res) {
   try {
-    const [rows] = await pool.query(
-      `SELECT user_id, full_name, college, department, role FROM users ORDER BY user_id ASC`
-    );
+    const [rows] = await pool.query(`
+      SELECT
+        u.user_id,
+        COALESCE(u.student_id, CONCAT('1BM23CS0', LPAD(u.user_id, 2, '0'))) as student_id,
+        u.full_name,
+        u.email,
+        u.college,
+        u.department,
+        u.role,
+        COALESCE(pt.total_points, 0) as points,
+        COALESCE(act.approved_count, 0) as approved_activities
+      FROM users u
+      LEFT JOIN (
+        SELECT user_id, SUM(points_delta) as total_points
+        FROM points_transactions
+        GROUP BY user_id
+      ) pt ON u.user_id = pt.user_id
+      LEFT JOIN (
+        SELECT user_id, COUNT(*) as approved_count
+        FROM activities
+        WHERE status = 'Approved'
+        GROUP BY user_id
+      ) act ON u.user_id = act.user_id
+      WHERE u.role = 'student'
+      ORDER BY points DESC, approved_activities DESC, u.user_id ASC
+    `);
     return res.status(200).json({
       success: true,
       users: rows,

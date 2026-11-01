@@ -47,6 +47,35 @@ router.get('/analytics/participation', getParticipationAnalytics);
 router.get('/analytics/campaigns', getCampaignAnalytics);
 router.get('/analytics/reports', getReportAnalytics);
 
+// User Management Endpoints
+import {
+  getUserStats,
+  getAdminUsers,
+  getUserProfile,
+  getUserActivities,
+  getUserCampaigns,
+  getUserPointsLedger,
+  getUserReports,
+  getUserAccountHistory,
+  updateUserStatus,
+  updateUserDetails,
+} from '../controllers/adminUserController.js';
+
+// Points Management Endpoints
+import {
+  getPointsOverview,
+  getActivityPointRules,
+  getActivityPointRuleById,
+  getActivityPointRuleHistory,
+  updateActivityPointRule,
+  getPointsTransactions,
+  createManualAdjustment,
+  getAdminLeaderboard,
+  getCampaignRewardRules,
+  saveCampaignRewardRule,
+  previewActivityPoints,
+} from '../controllers/adminPointsController.js';
+
 // 3. Management Endpoints
 router.get('/audit-logs', getAuditLogs);
 router.get('/campaigns/stats', getCampaignStatsAndPerformance);
@@ -55,7 +84,35 @@ router.post('/campaigns', createAdminCampaign);
 router.get('/campaigns/:id/participants', getCampaignParticipants);
 router.get('/campaigns/:id/activities', getCampaignActivities);
 router.patch('/campaigns/:id', updateAdminCampaign);
+
+// Legacy compatibility
 router.get('/points/users', getPointsRoster);
 router.post('/points/adjust', adjustUserPoints);
+
+// Comprehensive User Management Endpoints
+router.get('/users/stats', getUserStats);
+router.get('/users', getAdminUsers);
+router.get('/users/:id', getUserProfile);
+router.get('/users/:id/activities', getUserActivities);
+router.get('/users/:id/campaigns', getUserCampaigns);
+router.get('/users/:id/points', getUserPointsLedger);
+router.get('/users/:id/reports', getUserReports);
+router.get('/users/:id/history', getUserAccountHistory);
+router.patch('/users/:id/status', updateUserStatus);
+router.patch('/users/:id', updateUserDetails);
+
+// Comprehensive Points Management Endpoints
+router.get('/points/overview', getPointsOverview);
+router.get('/points/rules', getActivityPointRules);
+router.get('/points/rules/:id', getActivityPointRuleById);
+router.get('/points/rules/:id/history', getActivityPointRuleHistory);
+router.patch('/points/rules/:id', updateActivityPointRule);
+router.get('/points/transactions', getPointsTransactions);
+router.post('/points/adjustments', createManualAdjustment);
+router.get('/points/leaderboard', getAdminLeaderboard);
+router.get('/points/campaign-rewards', getCampaignRewardRules);
+router.post('/points/campaign-rewards', saveCampaignRewardRule);
+router.get('/points/preview-calculation', previewActivityPoints);
+router.post('/points/preview-calculation', previewActivityPoints);
 
 export default router;

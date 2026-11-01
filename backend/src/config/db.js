@@ -246,6 +246,212 @@ export async function initializeDatabase() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
+    // 10. User Account Management & Status Migration
+    const [userCols] = await connection.query(`SHOW COLUMNS FROM users`);
+    const userColNames = userCols.map((c) => c.Field);
+
+    if (!userColNames.includes('account_status')) {
+      await connection.query(`
+        ALTER TABLE users
+        ADD COLUMN account_status ENUM('Active', 'Suspended', 'Deactivated') DEFAULT 'Active',
+        ADD COLUMN suspension_reason TEXT DEFAULT NULL,
+        ADD COLUMN suspended_at TIMESTAMP NULL DEFAULT NULL,
+        ADD COLUMN suspended_by INT DEFAULT NULL,
+        ADD COLUMN student_id VARCHAR(100) DEFAULT NULL,
+        ADD COLUMN admin_notes TEXT DEFAULT NULL
+      `);
+      console.log('[MySQL] Added account_status and administration fields to users table.');
+    }
+
+    // Populate student_id for existing students if not set
+    await connection.query(`
+      UPDATE users
+      SET student_id = CONCAT('1BM23CS0', LPAD(user_id, 2, '0'))
+      WHERE role = 'student' AND (student_id IS NULL OR student_id = '');
+    `);
+
+    // 11. User Account History Table
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS user_account_history (
+        history_id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        action_type VARCHAR(50) NOT NULL,
+        previous_value VARCHAR(255) DEFAULT NULL,
+        new_value VARCHAR(255) DEFAULT NULL,
+        note TEXT DEFAULT NULL,
+        performed_by INT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_uah_user (user_id),
+        FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 12. Activity Points Rules Table (Central configuration for dynamic rewards)
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS activity_point_rules (
+        rule_id INT AUTO_INCREMENT PRIMARY KEY,
+        category_id VARCHAR(100) NOT NULL,
+        category_name VARCHAR(255) NOT NULL,
+        activity_name VARCHAR(255) NOT NULL,
+        reward_method ENUM('fixed', 'quantity_based') DEFAULT 'fixed',
+        fixed_points INT NOT NULL DEFAULT 20,
+        points_per_unit DECIMAL(10,2) DEFAULT 0.00,
+        unit VARCHAR(50) DEFAULT NULL,
+        maximum_points INT NOT NULL DEFAULT 100,
+        minimum_quantity DECIMAL(10,2) DEFAULT 0.00,
+        daily_limit INT DEFAULT NULL,
+        weekly_limit INT DEFAULT NULL,
+        is_enabled TINYINT(1) DEFAULT 1,
+        current_version INT DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        updated_by INT DEFAULT NULL,
+        UNIQUE KEY unique_category_activity (category_id, activity_name)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 13. Activity Point Rule Version History Table
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS activity_point_rule_history (
+        history_id INT AUTO_INCREMENT PRIMARY KEY,
+        rule_id INT NOT NULL,
+        activity_name VARCHAR(255) NOT NULL,
+        previous_configuration JSON NOT NULL,
+        new_configuration JSON NOT NULL,
+        version INT NOT NULL,
+        changed_by INT NOT NULL,
+        change_reason VARCHAR(255) DEFAULT NULL,
+        changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_aprh_rule (rule_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 14. Points Transactions Table (Campus Source-of-Truth Ledger)
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS points_transactions (
+        transaction_id INT AUTO_INCREMENT PRIMARY KEY,
+        user_id INT NOT NULL,
+        transaction_type ENUM('Activity Reward', 'Campaign Bonus', 'Special Event Reward', 'Manual Adjustment', 'Reversal', 'Correction') NOT NULL,
+        points_delta INT NOT NULL,
+        reference_type VARCHAR(50) DEFAULT NULL,
+        reference_id VARCHAR(100) DEFAULT NULL,
+        rule_version INT DEFAULT NULL,
+        calculation_details TEXT DEFAULT NULL,
+        reason VARCHAR(255) DEFAULT NULL,
+        created_by INT DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_pt_user (user_id),
+        INDEX idx_pt_type (transaction_type),
+        INDEX idx_pt_date (created_at),
+        FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // 15. Campaign Reward Rules Table
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS campaign_reward_rules (
+        reward_rule_id INT AUTO_INCREMENT PRIMARY KEY,
+        campaign_id VARCHAR(100) NOT NULL,
+        reward_condition ENUM('verified_participation', 'completion', 'approved_activity', 'goal_achieved') DEFAULT 'verified_participation',
+        points INT NOT NULL DEFAULT 50,
+        maximum_eligible_participants INT DEFAULT NULL,
+        is_enabled TINYINT(1) DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_crr_camp (campaign_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
+
+    // Seed default activity points rules if table is empty
+    const [ruleCount] = await connection.query(`SELECT COUNT(*) as count FROM activity_point_rules`);
+    if (ruleCount[0].count === 0) {
+      const defaultRules = [
+        // Waste & Recycling
+        ['waste-recycling', 'Waste & Recycling', 'Recycled plastic, paper, glass, or metal', 'quantity_based', 15, 3.0, 'kg', 50, 1.0, 100, 300, 1, 1],
+        ['waste-recycling', 'Waste & Recycling', 'Segregated wet and dry waste', 'fixed', 20, 0.0, 'kg', 50, 0.0, 40, 120, 1, 1],
+        ['waste-recycling', 'Waste & Recycling', 'Composted food or garden waste', 'quantity_based', 25, 5.0, 'kg', 75, 1.0, 100, 300, 1, 1],
+        ['waste-recycling', 'Waste & Recycling', 'Participated in a litter cleanup', 'fixed', 35, 0.0, 'hours', 100, 0.0, 70, 200, 1, 1],
+        ['waste-recycling', 'Waste & Recycling', 'Disposed of e-waste through an authorized collection point', 'fixed', 30, 0.0, 'kg', 100, 0.0, 60, 180, 1, 1],
+        ['waste-recycling', 'Waste & Recycling', 'Recycled plastic bottles and containers', 'quantity_based', 15, 3.0, 'kg', 50, 0.5, 100, 300, 1, 1],
+        ['waste-recycling', 'Waste & Recycling', 'Recycled paper and cardboard', 'quantity_based', 10, 2.0, 'kg', 40, 0.5, 80, 240, 1, 1],
+
+        // Tree Planting & Biodiversity
+        ['tree-planting', 'Tree Planting & Biodiversity', 'Planted a sapling', 'fixed', 20, 0.0, 'saplings', 100, 1.0, 80, 240, 1, 1],
+        ['tree-planting', 'Tree Planting & Biodiversity', 'Planted Native Sapling', 'fixed', 25, 0.0, 'saplings', 100, 1.0, 100, 300, 1, 1],
+        ['tree-planting', 'Tree Planting & Biodiversity', 'Maintained or watered an existing sapling', 'fixed', 15, 0.0, 'saplings', 50, 1.0, 30, 90, 1, 1],
+        ['tree-planting', 'Tree Planting & Biodiversity', 'Participated in a native-planting drive', 'fixed', 40, 0.0, 'saplings', 150, 1.0, 120, 360, 1, 1],
+        ['tree-planting', 'Tree Planting & Biodiversity', 'Helped maintain a community garden', 'fixed', 25, 0.0, 'hours', 100, 0.0, 50, 150, 1, 1],
+        ['tree-planting', 'Tree Planting & Biodiversity', 'Participated in a habitat or biodiversity cleanup', 'fixed', 30, 0.0, 'hours', 100, 0.0, 60, 180, 1, 1],
+
+        // Sustainable Transport
+        ['sustainable-transport', 'Sustainable Transport', 'Cycled instead of using a motor vehicle', 'quantity_based', 10, 2.0, 'km', 50, 1.0, 60, 180, 1, 1],
+        ['sustainable-transport', 'Sustainable Transport', 'Cycled to Campus', 'quantity_based', 15, 2.5, 'km', 60, 1.0, 80, 240, 1, 1],
+        ['sustainable-transport', 'Sustainable Transport', 'Walked instead of taking a motor vehicle', 'quantity_based', 10, 2.0, 'km', 40, 1.0, 50, 150, 1, 1],
+        ['sustainable-transport', 'Sustainable Transport', 'Used public transport', 'fixed', 15, 0.0, 'trips', 50, 1.0, 45, 135, 1, 1],
+        ['sustainable-transport', 'Sustainable Transport', 'Carpooled with others', 'fixed', 20, 0.0, 'trips', 60, 1.0, 60, 180, 1, 1],
+        ['sustainable-transport', 'Sustainable Transport', 'Participated in a cycle-to-campus campaign', 'fixed', 30, 0.0, 'trips', 100, 1.0, 60, 180, 1, 1],
+
+        // Energy & Water Conservation
+        ['energy-water', 'Energy & Water Conservation', 'Switched off unused lights or equipment', 'fixed', 15, 0.0, 'kWh', 50, 0.0, 45, 135, 1, 1],
+        ['energy-water', 'Energy & Water Conservation', 'Used Natural Daylight', 'fixed', 15, 0.0, 'hrs', 50, 0.0, 45, 135, 1, 1],
+        ['energy-water', 'Energy & Water Conservation', 'Identified and reported a water leak', 'fixed', 25, 0.0, 'litres', 100, 0.0, 50, 150, 1, 1],
+        ['energy-water', 'Energy & Water Conservation', 'Participated in a water-saving initiative', 'quantity_based', 15, 1.0, 'litres', 60, 5.0, 60, 180, 1, 1],
+        ['energy-water', 'Energy & Water Conservation', 'Adopted a personal reusable water bottle to reduce tap-side spills', 'fixed', 10, 0.0, 'instances', 30, 0.0, 20, 60, 1, 1],
+
+        // Community & Awareness
+        ['community-awareness', 'Community & Awareness', 'Conducted an environmental awareness session', 'fixed', 35, 0.0, 'hours', 100, 1.0, 70, 210, 1, 1],
+        ['community-awareness', 'Community & Awareness', 'Created campus posters or digital campaign flyers', 'fixed', 20, 0.0, 'items', 60, 1.0, 40, 120, 1, 1],
+        ['community-awareness', 'Community & Awareness', 'Organized a sustainability quiz or campus booth', 'fixed', 30, 0.0, 'hours', 100, 1.0, 60, 180, 1, 1],
+        ['community-awareness', 'Community & Awareness', 'Attended an invited green lecture or workshop', 'fixed', 15, 0.0, 'hours', 50, 1.0, 30, 90, 1, 1],
+        ['community-awareness', 'Community & Awareness', 'Volunteered for a sustainability campaign', 'fixed', 40, 0.0, 'hours', 120, 1.0, 80, 240, 1, 1],
+      ];
+
+      for (const r of defaultRules) {
+        await connection.query(`
+          INSERT INTO activity_point_rules
+          (category_id, category_name, activity_name, reward_method, fixed_points, points_per_unit, unit, maximum_points, minimum_quantity, daily_limit, weekly_limit, is_enabled, current_version)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON DUPLICATE KEY UPDATE updated_at = CURRENT_TIMESTAMP
+        `, r);
+      }
+      console.log('[MySQL] Seeded default activity points rules.');
+    }
+
+    // Backfill points_transactions ledger from approved activities if ledger is empty
+    const [txCount] = await connection.query(`SELECT COUNT(*) as count FROM points_transactions`);
+    if (txCount[0].count === 0) {
+      // 1. Backfill approved activities
+      const [approvedActs] = await connection.query(`
+        SELECT activity_id, user_id, activity_name, points_awarded, reviewed_by, reviewed_at, created_at
+        FROM activities
+        WHERE status = 'Approved' AND points_awarded > 0
+      `);
+
+      for (const a of approvedActs) {
+        await connection.query(`
+          INSERT INTO points_transactions
+          (user_id, transaction_type, points_delta, reference_type, reference_id, calculation_details, reason, created_by, created_at)
+          VALUES (?, 'Activity Reward', ?, 'activity', CONCAT('ACT', LPAD(?, 3, '0')), 'Verified activity approval', CONCAT('Approved activity: ', ?), ?, COALESCE(?, ?))
+        `, [a.user_id, a.points_awarded, a.activity_id, a.activity_name, a.reviewed_by || 2, a.reviewed_at, a.created_at]);
+      }
+
+      // 2. Backfill manual adjustments
+      const [adjustments] = await connection.query(`
+        SELECT adjustment_id, user_id, admin_id, points_change, reason, created_at
+        FROM user_points_adjustments
+      `);
+
+      for (const adj of adjustments) {
+        await connection.query(`
+          INSERT INTO points_transactions
+          (user_id, transaction_type, points_delta, reference_type, reference_id, calculation_details, reason, created_by, created_at)
+          VALUES (?, 'Manual Adjustment', ?, 'adjustment', CONCAT('ADJ', ?), 'Administrative manual point adjustment', ?, ?, ?)
+        `, [adj.user_id, adj.points_change, adj.adjustment_id, adj.reason, adj.admin_id, adj.created_at]);
+      }
+
+      console.log('[MySQL] Reconciled and backfilled points_transactions ledger from historical activities.');
+    }
+
     // Seed administrator account securely in MySQL for faculty/student evaluation
     const demoEmail = 'admin@ecotrack.demo';
     const [demoRows] = await connection.query(`SELECT user_id FROM users WHERE email = ?`, [demoEmail]);

@@ -509,22 +509,86 @@ export async function updateActivityStatus(req, res) {
 
     const currentActivity = rows[0];
 
-    // Determine points to award if Approved
+    // Determine points to award dynamically from MySQL activity_point_rules
     let pointsToAward = 0;
+    let ruleVersion = 1;
+    let calculationDetails = '';
+
     if (status === 'Approved') {
-      // Prevent duplicate points award if already approved
       if (currentActivity.status === 'Approved' && currentActivity.points_awarded > 0) {
+        // Prevent duplicate awarding
         pointsToAward = currentActivity.points_awarded;
+        calculationDetails = 'Previously approved activity reward retained.';
       } else {
-        const catConfig = VALID_CATEGORIES[currentActivity.category_id];
-        const basePoints = catConfig?.activities?.[currentActivity.activity_name] || 40;
-        pointsToAward = basePoints;
+        // Fetch active point rule from MySQL
+        const [ruleRows] = await connection.query(`
+          SELECT * FROM activity_point_rules
+          WHERE (category_id = ? OR category_name = ?) AND activity_name = ?
+          LIMIT 1
+        `, [currentActivity.category_id, currentActivity.category_name, currentActivity.activity_name]);
+
+        if (ruleRows.length > 0 && ruleRows[0].is_enabled) {
+          const rule = ruleRows[0];
+          ruleVersion = rule.current_version;
+
+          if (rule.reward_method === 'quantity_based') {
+            const qtyNum = parseFloat(currentActivity.quantity || 0);
+            if (rule.minimum_quantity && qtyNum < parseFloat(rule.minimum_quantity)) {
+              pointsToAward = 0;
+              calculationDetails = `Quantity ${qtyNum} ${rule.unit || ''} below minimum ${rule.minimum_quantity}. 0 points awarded.`;
+            } else {
+              const rawPoints = Math.round(qtyNum * parseFloat(rule.points_per_unit || 0));
+              pointsToAward = Math.min(rule.maximum_points, rawPoints);
+              calculationDetails = `${qtyNum} ${rule.unit || 'unit'} × ${rule.points_per_unit} pts/${rule.unit || 'unit'} = ${rawPoints} pts${rawPoints > rule.maximum_points ? ` (capped at max ${rule.maximum_points} pts)` : ''}`;
+            }
+          } else {
+            // Fixed reward rule
+            pointsToAward = rule.fixed_points;
+            calculationDetails = `Fixed reward rule (v${rule.current_version}): ${rule.fixed_points} points awarded.`;
+          }
+        } else {
+          // Fallback if rule disabled or not configured
+          pointsToAward = 20;
+          calculationDetails = 'Default standard reward: 20 points awarded.';
+        }
       }
     } else {
       pointsToAward = 0;
     }
 
     await connection.beginTransaction();
+
+    // If activity was previously approved and is now being rejected or changed, insert a reversal in points_transactions
+    if (currentActivity.status === 'Approved' && currentActivity.points_awarded > 0 && status !== 'Approved') {
+      await connection.query(`
+        INSERT INTO points_transactions
+        (user_id, transaction_type, points_delta, reference_type, reference_id, calculation_details, reason, created_by)
+        VALUES (?, 'Reversal', ?, 'activity', ?, 'Points reversed due to activity status change', ?, ?)
+      `, [
+        currentActivity.user_id,
+        -currentActivity.points_awarded,
+        `ACT${String(activityId).padStart(3, '0')}`,
+        `Reversal of points for activity #${activityId} (${currentActivity.activity_name}) changed to ${status}`,
+        adminId,
+      ]);
+    }
+
+    // If newly approved, insert into points_transactions ledger
+    if (status === 'Approved' && currentActivity.status !== 'Approved' && pointsToAward > 0) {
+      await connection.query(`
+        INSERT INTO points_transactions
+        (user_id, transaction_type, points_delta, reference_type, reference_id, rule_version, calculation_details, reason, created_by)
+        VALUES (?, 'Activity Reward', ?, 'activity', ?, ?, ?, ?, ?)
+      `, [
+        currentActivity.user_id,
+        pointsToAward,
+        `ACT${String(activityId).padStart(3, '0')}`,
+        ruleVersion,
+        calculationDetails,
+        `Verified activity approval: ${currentActivity.activity_name}`,
+        adminId,
+      ]);
+    }
 
     await connection.query(
       `UPDATE activities SET
