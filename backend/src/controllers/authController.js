@@ -247,45 +247,154 @@ export async function logout(req, res) {
 
 /**
  * GET /api/auth/leaderboard
- * Returns registered users from MySQL for real leaderboard calculation
+ * Returns registered students from MySQL with real, verified Eco Points calculated from points_transactions ledger.
+ * Supports filters: period (all, monthly, yearly) and department.
  */
 export async function getLeaderboard(req, res) {
   try {
-    const [rows] = await pool.query(`
+    const period = String(req.query.period || 'all').toLowerCase();
+    const rawDept = req.query.department;
+    const currentUserId = req.session?.user?.userId || null;
+
+    let ptDateWhere = '';
+    let actDateWhere = '';
+    if (period === 'monthly') {
+      ptDateWhere = ' WHERE MONTH(created_at) = MONTH(CURRENT_DATE()) AND YEAR(created_at) = YEAR(CURRENT_DATE()) ';
+      actDateWhere = ' AND MONTH(COALESCE(reviewed_at, created_at)) = MONTH(CURRENT_DATE()) AND YEAR(COALESCE(reviewed_at, created_at)) = YEAR(CURRENT_DATE()) ';
+    } else if (period === 'yearly') {
+      ptDateWhere = ' WHERE YEAR(created_at) = YEAR(CURRENT_DATE()) ';
+      actDateWhere = ' AND YEAR(COALESCE(reviewed_at, created_at)) = YEAR(CURRENT_DATE()) ';
+    }
+
+    let deptCondition = '';
+    const params = [];
+    if (rawDept && rawDept !== 'All' && rawDept !== 'All Departments') {
+      deptCondition = ' AND (u.department = ? OR u.college = ?) ';
+      params.push(rawDept, rawDept);
+    }
+
+    const query = `
       SELECT
         u.user_id,
         u.student_id as student_id,
         u.full_name,
         u.email,
         u.college,
-        u.department,
+        COALESCE(NULLIF(TRIM(u.department), ''), u.college, 'Campus Member') as department,
         u.role,
-        COALESCE(pt.total_points, 0) as points,
-        COALESCE(act.approved_count, 0) as approved_activities
+        CAST(COALESCE(pt.total_points, 0) AS SIGNED) as points,
+        CAST(COALESCE(act.approved_count, 0) AS SIGNED) as approved_activities
       FROM users u
       LEFT JOIN (
         SELECT user_id, SUM(points_delta) as total_points
         FROM points_transactions
+        ${ptDateWhere}
         GROUP BY user_id
       ) pt ON u.user_id = pt.user_id
       LEFT JOIN (
         SELECT user_id, COUNT(*) as approved_count
         FROM activities
-        WHERE status = 'Approved'
+        WHERE status = 'Approved' ${actDateWhere}
         GROUP BY user_id
       ) act ON u.user_id = act.user_id
-      WHERE u.role = 'student'
-      ORDER BY points DESC, approved_activities DESC, u.user_id ASC
+      WHERE LOWER(COALESCE(u.role, 'student')) = 'student' ${deptCondition}
+      ORDER BY points DESC, approved_activities DESC, u.full_name ASC, u.user_id ASC
+    `;
+
+    const [rows] = await pool.query(query, params);
+
+    // Fetch distinct departments from active student accounts for filter dropdown
+    const [deptRows] = await pool.query(`
+      SELECT DISTINCT COALESCE(NULLIF(TRIM(department), ''), college) as dept_name
+      FROM users
+      WHERE LOWER(COALESCE(role, 'student')) = 'student'
+        AND ((department IS NOT NULL AND TRIM(department) != '') OR (college IS NOT NULL AND TRIM(college) != ''))
+      ORDER BY dept_name ASC
     `);
+    const departments = deptRows.map((d) => d.dept_name).filter(Boolean);
+
+    // Filter students with earned Eco Points (> 0) for official standings
+    const eligibleRows = rows.filter((r) => Number(r.points) > 0);
+
+    const rankings = eligibleRows.map((u, index) => {
+      const rank = index + 1;
+      let badge = 'Active Contributor';
+      let medalColor = 'text-gray-400 bg-gray-50 dark:bg-gray-800/40 border-gray-200 dark:border-gray-700';
+
+      if (rank === 1) {
+        badge = 'Eco Champion';
+        medalColor = 'text-amber-500 bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800';
+      } else if (rank === 2) {
+        badge = 'Green Ambassador';
+        medalColor = 'text-slate-400 bg-slate-50 dark:bg-slate-900/40 border-slate-200 dark:border-slate-800';
+      } else if (rank === 3) {
+        badge = 'Action Leader';
+        medalColor = 'text-amber-700 bg-orange-50 dark:bg-orange-950/40 border-orange-200 dark:border-orange-800';
+      }
+
+      return {
+        rank,
+        user_id: u.user_id,
+        id: u.user_id,
+        student_id: u.student_id,
+        name: u.full_name,
+        full_name: u.full_name,
+        email: u.email,
+        department: u.department,
+        points: Number(u.points),
+        activities: Number(u.approved_activities),
+        approved_activities: Number(u.approved_activities),
+        badge,
+        medalColor,
+        isCurrentUser: currentUserId ? Number(u.user_id) === Number(currentUserId) : false,
+      };
+    });
+
+    // Determine current logged-in student standing
+    let currentUserStanding = null;
+    if (currentUserId) {
+      const userInEligible = rankings.find((r) => Number(r.user_id) === Number(currentUserId));
+      if (userInEligible) {
+        currentUserStanding = {
+          ...userInEligible,
+          isRanked: true,
+        };
+      } else {
+        const userInAll = rows.find((r) => Number(r.user_id) === Number(currentUserId));
+        if (userInAll) {
+          currentUserStanding = {
+            user_id: userInAll.user_id,
+            name: userInAll.full_name,
+            department: userInAll.department,
+            points: Number(userInAll.points),
+            activities: Number(userInAll.approved_activities),
+            approved_activities: Number(userInAll.approved_activities),
+            rank: null,
+            isRanked: false,
+          };
+        }
+      }
+    }
+
     return res.status(200).json({
       success: true,
-      users: rows,
+      period,
+      department: rawDept || 'All',
+      rankings,
+      users: rows.map((r) => ({
+        ...r,
+        points: Number(r.points),
+        approved_activities: Number(r.approved_activities),
+      })),
+      departments,
+      currentUser: currentUserStanding,
+      totalRankedStudents: rankings.length,
     });
   } catch (err) {
-    console.error('[Leaderboard Error]', err);
+    console.error('[Leaderboard Error] getLeaderboard:', err);
     return res.status(500).json({
       success: false,
-      error: 'Could not fetch leaderboard users.',
+      error: 'Could not fetch campus leaderboard.',
     });
   }
 }

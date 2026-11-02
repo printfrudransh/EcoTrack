@@ -16,6 +16,7 @@ import {
   getOfficialFactorsHandler,
   getStudentImpactDistributionHandler,
 } from './controllers/activityController.js';
+import { getLeaderboard } from './controllers/authController.js';
 import { requireAuth } from './middleware/authMiddleware.js';
 import { initializeDatabase, pool } from './config/db.js';
 
@@ -86,6 +87,9 @@ app.get('/api/impact/summary', requireAuth, getStudentImpactSummaryHandler);
 app.get('/api/impact/history', requireAuth, getStudentImpactHistoryHandler);
 app.get('/api/impact/factors', getOfficialFactorsHandler);
 app.get('/api/impact/distribution', requireAuth, getStudentImpactDistributionHandler);
+
+// Campus Green Leaderboard endpoint
+app.get('/api/leaderboard', getLeaderboard);
 
 // Health check endpoint
 app.get('/api/health', async (req, res) => {

@@ -164,23 +164,54 @@ export async function logoutUser() {
 }
 
 /**
- * Fetch registered users from backend for genuine leaderboard display
+ * Fetch registered users and official leaderboard rankings from backend with filter support
  */
-export async function fetchLeaderboardUsers() {
+export async function fetchLeaderboardUsers(params = {}) {
   try {
-    const res = await fetch(`${API_BASE}/leaderboard`, {
+    const query = new URLSearchParams();
+    if (params.period) query.set('period', params.period);
+    if (params.department && params.department !== 'All' && params.department !== 'All Departments') {
+      query.set('department', params.department);
+    }
+    const qs = query.toString() ? `?${query.toString()}` : '';
+
+    const res = await fetch(`${API_BASE}/leaderboard${qs}`, {
       method: 'GET',
       credentials: 'include',
     });
     if (res.ok) {
       const data = await res.json();
-      return data.users || [];
+      const usersList = data.users || [];
+      usersList.success = true;
+      usersList.rankings = data.rankings || [];
+      usersList.users = data.users || [];
+      usersList.departments = data.departments || [];
+      usersList.currentUser = data.currentUser || null;
+      usersList.totalRankedStudents = data.totalRankedStudents || 0;
+      usersList.period = data.period || 'all';
+      usersList.department = data.department || 'All';
+      return usersList;
     }
-    return [];
+    const emptyList = [];
+    emptyList.success = false;
+    emptyList.rankings = [];
+    emptyList.users = [];
+    emptyList.departments = [];
+    emptyList.currentUser = null;
+    return emptyList;
   } catch (err) {
-    return [];
+    console.error('[Auth Service] fetchLeaderboardUsers error:', err);
+    const emptyList = [];
+    emptyList.success = false;
+    emptyList.rankings = [];
+    emptyList.users = [];
+    emptyList.departments = [];
+    emptyList.currentUser = null;
+    return emptyList;
   }
 }
+
+export const fetchLeaderboardApi = fetchLeaderboardUsers;
 
 // Backward compatibility aliases
 export const loginDemo = loginUser;

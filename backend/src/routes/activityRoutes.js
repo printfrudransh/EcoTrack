@@ -17,6 +17,7 @@ import {
 } from '../controllers/activityController.js';
 import { requireAuth, requireAdmin } from '../middleware/authMiddleware.js';
 import { uploadActivityPhoto, handleUpload } from '../middleware/uploadMiddleware.js';
+import { getLeaderboard } from '../controllers/authController.js';
 
 const router = express.Router();
 
@@ -67,6 +68,12 @@ router.get(
   '/impact/distribution',
   requireAuth,
   getStudentImpactDistributionHandler
+);
+
+// 2g. Get campus green leaderboard standings
+router.get(
+  '/leaderboard',
+  getLeaderboard
 );
 
 // 3. Administrator route: activity verification statistics (7 KPI cards)
