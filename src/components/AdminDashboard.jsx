@@ -68,6 +68,8 @@ export default function AdminDashboard({
   ];
 
   const normalizeAdminTab = (raw) => {
+    if (!raw) return 'overview';
+    if (raw.startsWith('users/') || raw.startsWith('users?') || raw.startsWith('users#')) return 'users';
     if (raw === 'analytics-water-energy') return 'overview';
     if (raw === 'analytics-carbon') return 'analytics-transport';
     return validAdminTabs.includes(raw) ? raw : 'overview';

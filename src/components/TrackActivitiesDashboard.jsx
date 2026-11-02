@@ -487,7 +487,8 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {/* Row 1: Activity Statuses */}
               {/* 1. Total activities */}
               <div className={`p-3.5 rounded-2xl border transition-colors ${
                 isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
@@ -521,6 +522,7 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
                 <span className="text-[10px] text-amber-600/80 dark:text-amber-400">Under review</span>
               </div>
 
+              {/* Row 2: Points & Performance */}
               {/* 4. Rejected activities */}
               <div className={`p-3.5 rounded-2xl border transition-colors ${
                 isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
@@ -543,17 +545,18 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
                 <span className="text-[10px] text-gray-400">Earned points</span>
               </div>
 
-              {/* 6. CO2 impact recorded */}
+              {/* 6. Leaderboard points */}
               <div className={`p-3.5 rounded-2xl border transition-colors ${
                 isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
               }`}>
-                <span className="text-[11px] text-gray-400 block mb-1">CO₂ Impact Recorded</span>
-                <span className={`text-xl font-extrabold font-['Outfit'] block ${isDarkMode ? 'text-white' : 'text-[#0F392B]'}`}>
-                  {co2ImpactRecorded} <span className="text-xs font-semibold text-gray-400">kg</span>
+                <span className="text-[11px] text-gray-400 block mb-1">Leaderboard Points</span>
+                <span className="text-xl font-extrabold font-['Outfit'] text-[#D97706] block">
+                  {leaderboardPoints}
                 </span>
-                <span className="text-[10px] text-gray-400">Carbon offset</span>
+                <span className="text-[10px] text-gray-400">Standings score</span>
               </div>
 
+              {/* Row 3: Campus Participation */}
               {/* 7. Campaigns joined */}
               <div className={`p-3.5 rounded-2xl border transition-colors ${
                 isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
@@ -585,17 +588,6 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
                   {resolvedReportsCount}
                 </span>
                 <span className="text-[10px] text-emerald-600/80 dark:text-emerald-400">Closed issues</span>
-              </div>
-
-              {/* 10. Leaderboard points */}
-              <div className={`p-3.5 rounded-2xl border transition-colors ${
-                isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
-              }`}>
-                <span className="text-[11px] text-gray-400 block mb-1">Leaderboard Points</span>
-                <span className="text-xl font-extrabold font-['Outfit'] text-[#D97706] block">
-                  {leaderboardPoints}
-                </span>
-                <span className="text-[10px] text-gray-400">Standings score</span>
               </div>
             </div>
           </div>

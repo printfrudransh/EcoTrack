@@ -35,6 +35,8 @@ import {
   Activity,
   BarChart2,
   PieChart,
+  ArrowLeft,
+  TrendingUp,
 } from 'lucide-react';
 import CampusBannerIllustration from './CampusBannerIllustration';
 import {
@@ -76,10 +78,21 @@ export default function UserManagementView({ isDarkMode = false }) {
   const [selectedActivityFilter, setSelectedActivityFilter] = useState('all'); // 'all' | 'with_activities' | 'without_activities' | 'verified'
   const [sortBy, setSortBy] = useState('newest');
 
-  // Selected Student for Slide-over Profile Drawer
-  const [selectedStudentId, setSelectedStudentId] = useState(null);
+  // Extract Student ID from window.location.hash (#users/123 or #users?id=123)
+  const extractStudentIdFromHash = () => {
+    const hash = window.location.hash || '';
+    const slashMatch = hash.match(/^#users\/(?:profile\/)?(\d+)/i);
+    if (slashMatch) return parseInt(slashMatch[1], 10);
+    const queryMatch = hash.match(/^#users\?[^#]*(?:id|studentId|userId)=(\d+)/i);
+    if (queryMatch) return parseInt(queryMatch[1], 10);
+    return null;
+  };
+
+  // Selected Student for Profile View
+  const [selectedStudentId, setSelectedStudentId] = useState(() => extractStudentIdFromHash());
   const [profileData, setProfileData] = useState(null);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState('');
   const [profileTab, setProfileTab] = useState('overview'); // 'overview' | 'activities' | 'campaigns' | 'points' | 'reports' | 'history'
 
   // Student Activity Analytics State (Module 4)
@@ -121,6 +134,15 @@ export default function UserManagementView({ isDarkMode = false }) {
     'Information Science',
     'Environmental Studies',
   ];
+
+  // Navigation handlers: URL Hash synchronization
+  const handleViewProfile = (userId) => {
+    window.location.hash = `#users/${userId}`;
+  };
+
+  const handleBackToDirectory = () => {
+    window.location.hash = '#users';
+  };
 
   // 1. Load Summary KPI Statistics
   const loadStats = async () => {
@@ -176,10 +198,11 @@ export default function UserManagementView({ isDarkMode = false }) {
     return () => clearTimeout(timer);
   }, [searchTerm, selectedDept, selectedStatus, selectedActivityFilter, sortBy]);
 
-  // 3. Load Full Student Profile into Drawer
+  // 3. Load Full Student Profile
   const openStudentProfile = async (userId) => {
     setSelectedStudentId(userId);
     setProfileLoading(true);
+    setProfileError('');
     setProfileTab('overview');
     setActionSuccessMsg('');
     setActionErrorMsg('');
@@ -190,10 +213,14 @@ export default function UserManagementView({ isDarkMode = false }) {
         fetchUserActivityAnalyticsApi(userId),
       ]);
 
-      if (res.success && res.profile) {
+      if (res && res.success && res.profile) {
         setProfileData(res.profile);
         setNewDepartment(res.profile.department || '');
         setAdminNoteInput(res.profile.admin_notes || '');
+        setProfileError('');
+      } else {
+        setProfileData(null);
+        setProfileError(res?.error || `Student record #${userId} was not found.`);
       }
 
       if (analyticsRes && analyticsRes.success) {
@@ -203,10 +230,34 @@ export default function UserManagementView({ isDarkMode = false }) {
       }
     } catch (err) {
       console.error('Failed to load profile or analytics:', err);
+      setProfileData(null);
+      setProfileError('Failed to load student profile. Please check your connection.');
     } finally {
       setProfileLoading(false);
     }
   };
+
+  // Sync state with URL hash and browser back/forward buttons
+  useEffect(() => {
+    const syncFromHash = () => {
+      const studentId = extractStudentIdFromHash();
+      if (studentId) {
+        openStudentProfile(studentId);
+      } else {
+        setSelectedStudentId(null);
+        setProfileData(null);
+        setProfileError('');
+      }
+    };
+
+    syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+    window.addEventListener('popstate', syncFromHash);
+    return () => {
+      window.removeEventListener('hashchange', syncFromHash);
+      window.removeEventListener('popstate', syncFromHash);
+    };
+  }, []);
 
   // Load Tab Specific Data
   useEffect(() => {
@@ -342,9 +393,11 @@ export default function UserManagementView({ isDarkMode = false }) {
 
   return (
     <div className="w-full flex flex-col gap-6">
-      {/* ========================================================================= */}
-      {/* 1. TOP HEADER BANNER MATCHING BOTANICAL DESIGN                            */}
-      {/* ========================================================================= */}
+      {!selectedStudentId ? (
+        <>
+          {/* ========================================================================= */}
+          {/* 1. TOP HEADER BANNER MATCHING BOTANICAL DESIGN                            */}
+          {/* ========================================================================= */}
       <div className={`relative overflow-hidden rounded-3xl border shadow-sm p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 ${
         isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#DCEBDD]'
       }`}>
@@ -784,7 +837,7 @@ export default function UserManagementView({ isDarkMode = false }) {
                       {/* Action */}
                       <td className="py-3.5 px-4 text-right">
                         <button
-                          onClick={() => openStudentProfile(u.user_id)}
+                          onClick={() => handleViewProfile(u.user_id)}
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors cursor-pointer shadow-2xs"
                         >
                           <span>View Profile</span>
@@ -825,67 +878,138 @@ export default function UserManagementView({ isDarkMode = false }) {
           </div>
         )}
       </div>
-
-      {/* ========================================================================= */}
-      {/* 5. DETAILED STUDENT PROFILE DRAWER (Slide-over right panel)               */}
-      {/* ========================================================================= */}
-      <AnimatePresence>
-        {selectedStudentId && (
-          <div className="fixed inset-0 z-50 overflow-hidden bg-black/50 backdrop-blur-2xs flex justify-end">
-            <motion.div
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-              className={`w-full max-w-2xl h-full shadow-2xl flex flex-col overflow-y-auto ${
-                isDarkMode ? 'bg-[#0B231B] text-white' : 'bg-white text-gray-900'
+      </>
+      ) : (
+        /* ========================================================================= */
+        /* 5. DEDICATED STUDENT PROFILE VIEW (When selectedStudentId is present)      */
+        /* ========================================================================= */
+        <div className="w-full flex flex-col gap-6">
+          {/* Top Bar with Back Button & Breadcrumbs */}
+          <div className="flex items-center justify-between gap-4">
+            <button
+              onClick={handleBackToDirectory}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl border text-xs font-bold transition-all cursor-pointer shadow-2xs ${
+                isDarkMode
+                  ? 'bg-[#0B231B] border-[#1E4336] text-emerald-400 hover:bg-[#122E23]'
+                  : 'bg-white border-[#DCEBDD] text-emerald-700 hover:bg-emerald-50'
               }`}
             >
-              {profileLoading || !profileData ? (
-                <div className="flex-1 flex items-center justify-center p-12">
-                  <div className="flex flex-col items-center gap-3">
-                    <div className="w-8 h-8 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-                    <span className="text-sm font-semibold">Loading student profile...</span>
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back to User Management</span>
+            </button>
+
+            <div className="text-xs text-gray-400 hidden sm:flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleBackToDirectory}
+                className="hover:underline cursor-pointer text-gray-500 dark:text-gray-400"
+              >
+                User Management
+              </button>
+              <span>/</span>
+              <span className="font-semibold text-gray-700 dark:text-gray-200">
+                {profileData?.full_name ? `Profile: ${profileData.full_name}` : `Student #${selectedStudentId}`}
+              </span>
+            </div>
+          </div>
+
+          {/* Profile Loading State */}
+          {profileLoading && (
+            <div className={`p-16 rounded-3xl border flex flex-col items-center justify-center gap-3 shadow-sm ${
+              isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-[#DCEBDD]'
+            }`}>
+              <div className="w-10 h-10 border-3 border-emerald-500 border-t-transparent rounded-full animate-spin" />
+              <span className="text-sm font-semibold text-gray-700 dark:text-gray-300">Loading student profile...</span>
+            </div>
+          )}
+
+          {/* Profile Error State */}
+          {!profileLoading && profileError && (
+            <div className="p-8 rounded-3xl border border-rose-200 dark:border-rose-900/50 bg-rose-50/60 dark:bg-rose-950/20 text-center flex flex-col items-center gap-4">
+              <AlertTriangle className="w-10 h-10 text-rose-500" />
+              <div>
+                <h3 className="text-base font-bold text-gray-900 dark:text-white">Student Record Not Found</h3>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-md mx-auto">{profileError}</p>
+              </div>
+              <button
+                onClick={handleBackToDirectory}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Return to User Management</span>
+              </button>
+            </div>
+          )}
+
+          {/* Profile Data Loaded Successfully */}
+          {!profileLoading && !profileError && profileData && (
+            <div className={`w-full rounded-3xl border shadow-xl flex flex-col overflow-hidden ${
+              isDarkMode ? 'bg-[#0B231B] text-white border-[#1E4336]' : 'bg-white text-gray-900 border-[#DCEBDD]'
+            }`}>
+              {/* Profile Header */}
+              <div className={`p-6 sm:p-8 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                isDarkMode ? 'bg-[#0B231B] border-[#1E4336]' : 'bg-white border-gray-200'
+              }`}>
+                <div className="flex items-center gap-4">
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white font-extrabold text-lg flex items-center justify-center shadow-md shrink-0">
+                    {(profileData.full_name || '').split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase() || 'ST'}
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-xl font-bold font-['Outfit']">{profileData.full_name}</h2>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                        profileData.account_status === 'Suspended'
+                          ? 'bg-rose-500/15 text-rose-600 border border-rose-500/30'
+                          : 'bg-emerald-500/15 text-emerald-600 border border-emerald-500/30'
+                      }`}>
+                        {profileData.account_status || 'Active'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2.5 text-xs text-gray-400 mt-1 flex-wrap">
+                      <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                        {profileData.student_id ? `USN: ${profileData.student_id}` : `ID: #${profileData.user_id}`}
+                      </span>
+                      <span>&bull;</span>
+                      <span className="flex items-center gap-1">
+                        <Mail className="w-3.5 h-3.5 text-gray-400" />
+                        <span>{profileData.email}</span>
+                      </span>
+                      <span>&bull;</span>
+                      <span>{profileData.department || 'General Campus'}</span>
+                      <span>&bull;</span>
+                      <span>{profileData.college || 'EcoTrack Campus'}</span>
+                    </div>
                   </div>
                 </div>
-              ) : (
-                <>
-                  {/* Drawer Header */}
-                  <div className={`p-6 border-b flex items-center justify-between sticky top-0 z-10 backdrop-blur-md ${
-                    isDarkMode ? 'bg-[#0B231B]/90 border-[#1E4336]' : 'bg-white/90 border-gray-200'
-                  }`}>
-                    <div className="flex items-center gap-3.5">
-                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white font-extrabold text-base flex items-center justify-center shadow-md">
-                        {profileData.full_name.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase()}
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h2 className="text-lg font-bold font-['Outfit']">{profileData.full_name}</h2>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                            profileData.account_status === 'Suspended'
-                              ? 'bg-rose-500/15 text-rose-600 border border-rose-500/30'
-                              : 'bg-emerald-500/15 text-emerald-600 border border-emerald-500/30'
-                          }`}>
-                            {profileData.account_status || 'Active'}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 text-xs text-gray-400 mt-0.5">
-                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                            {profileData.student_id}
-                          </span>
-                          <span>&bull;</span>
-                          <span>{profileData.department || 'General Campus'}</span>
-                        </div>
-                      </div>
-                    </div>
 
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setEditDeptModalOpen(true)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-300 dark:border-[#1E4336] text-xs font-semibold hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors cursor-pointer"
+                  >
+                    <Edit className="w-3.5 h-3.5" />
+                    <span>Edit Dept / Notes</span>
+                  </button>
+                  {profileData.account_status === 'Suspended' ? (
                     <button
-                      onClick={() => setSelectedStudentId(null)}
-                      className="w-9 h-9 rounded-full bg-gray-100 dark:bg-[#071B15] text-gray-500 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                      onClick={() => handleToggleStatus('Active')}
+                      disabled={suspendLoading}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer"
                     >
-                      <X className="w-4 h-4" />
+                      <Unlock className="w-3.5 h-3.5" />
+                      <span>Reactivate</span>
                     </button>
-                  </div>
+                  ) : (
+                    <button
+                      onClick={() => setSuspendModalOpen(true)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Suspend</span>
+                    </button>
+                  )}
+                </div>
+              </div>
 
                   {/* Feedback Notifications */}
                   {actionSuccessMsg && (
@@ -1682,12 +1806,10 @@ export default function UserManagementView({ isDarkMode = false }) {
                       </div>
                     )}
                   </div>
-                </>
+                </div>
               )}
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+            </div>
+          )}
 
       {/* ========================================================================= */}
       {/* 6. SUSPEND ACCOUNT MODAL                                                  */}
