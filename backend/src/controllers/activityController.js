@@ -1136,3 +1136,27 @@ export async function getOfficialFactorsHandler(req, res) {
     });
   }
 }
+
+/**
+ * GET /api/activities/impact/distribution
+ * Student activity distribution and waste segregation stats for charts
+ */
+export async function getStudentImpactDistributionHandler(req, res) {
+  try {
+    const userId = req.session.user.userId;
+    const summary = await getStudentImpactSummary(userId);
+    return res.status(200).json({
+      success: true,
+      activityDistribution: summary.activityDistribution,
+      totalApprovedActivities: summary.totalApprovedActivities,
+      wasteSegregation: summary.wasteSegregation,
+      totalApprovedWasteKg: summary.totalApprovedWasteKg,
+    });
+  } catch (err) {
+    console.error('[Activity Controller Error] getStudentImpactDistributionHandler:', err);
+    return res.status(500).json({
+      success: false,
+      error: 'Could not fetch student impact distribution.',
+    });
+  }
+}

@@ -336,3 +336,29 @@ export async function fetchOfficialFactorsApi() {
     return { success: false, factors: [] };
   }
 }
+
+/**
+ * Fetch student activity distribution and waste segregation metrics
+ */
+export async function fetchStudentImpactDistributionApi() {
+  try {
+    const res = await fetch(`${API_BASE}/impact/distribution`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return {
+        success: true,
+        activityDistribution: data.activityDistribution || [],
+        totalApprovedActivities: data.totalApprovedActivities || 0,
+        wasteSegregation: data.wasteSegregation || [],
+        totalApprovedWasteKg: data.totalApprovedWasteKg || 0,
+      };
+    }
+    return { success: false, activityDistribution: [], wasteSegregation: [] };
+  } catch (err) {
+    console.error('[Activities Service] fetchStudentImpactDistributionApi error:', err);
+    return { success: false, activityDistribution: [], wasteSegregation: [] };
+  }
+}

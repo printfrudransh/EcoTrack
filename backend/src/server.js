@@ -14,6 +14,7 @@ import {
   getStudentImpactSummaryHandler,
   getStudentImpactHistoryHandler,
   getOfficialFactorsHandler,
+  getStudentImpactDistributionHandler,
 } from './controllers/activityController.js';
 import { requireAuth } from './middleware/authMiddleware.js';
 import { initializeDatabase, pool } from './config/db.js';
@@ -84,6 +85,7 @@ app.get('/api/dashboard/summary', requireAuth, getStudentDashboardSummary);
 app.get('/api/impact/summary', requireAuth, getStudentImpactSummaryHandler);
 app.get('/api/impact/history', requireAuth, getStudentImpactHistoryHandler);
 app.get('/api/impact/factors', getOfficialFactorsHandler);
+app.get('/api/impact/distribution', requireAuth, getStudentImpactDistributionHandler);
 
 // Health check endpoint
 app.get('/api/health', async (req, res) => {

@@ -26,7 +26,242 @@ import {
   fetchStudentImpactSummaryApi,
   fetchStudentImpactHistoryApi,
   fetchOfficialFactorsApi,
+  fetchStudentImpactDistributionApi,
 } from '../services/activities';
+
+/**
+ * Responsive SVG Doughnut Chart Component for Student Impact Dashboard
+ * Displays proportional arcs, interactive hover states, dynamic center text, and legend
+ */
+function StudentDoughnutCard({
+  title,
+  subtitle,
+  items = [],
+  totalValue = 0,
+  totalUnit = '',
+  centerLabel = 'Total',
+  emptyMessage = 'No data available',
+  emptySubtext = '',
+  emptyIcon: EmptyIcon = CheckCircle2,
+  isDarkMode = false,
+  formatValue = (v) => v,
+  footerNote = '',
+}) {
+  const [hoveredIdx, setHoveredIdx] = useState(null);
+
+  const numericTotal = Number(totalValue) || 0;
+  const hasData = numericTotal > 0 && items.some(
+    (it) => Number(it.value !== undefined ? it.value : (it.count !== undefined ? it.count : (it.quantity !== undefined ? it.quantity : (it.approvedQuantity || it.approvedActivityCount || 0)))) > 0
+  );
+
+  const size = 190;
+  const strokeWidth = 24;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+
+  // Compute slices
+  let cumulativeOffset = 0;
+  const slices = items.map((item, idx) => {
+    const val = Number(
+      item.value !== undefined
+        ? item.value
+        : (item.count !== undefined
+            ? item.count
+            : (item.quantity !== undefined
+                ? item.quantity
+                : (item.approvedQuantity || item.approvedActivityCount || 0)))
+    );
+    const name = item.name || item.category || item.wasteType || `Category ${idx + 1}`;
+    const pct = item.percentage !== undefined
+      ? item.percentage
+      : (numericTotal > 0 ? Math.round((val / numericTotal) * 1000) / 10 : 0);
+    const ratio = numericTotal > 0 ? Math.max(0, val / numericTotal) : 0;
+    const arcLength = ratio * circumference;
+    const offset = cumulativeOffset;
+    cumulativeOffset += arcLength;
+
+    return {
+      ...item,
+      name,
+      val,
+      pct,
+      arcLength,
+      offset,
+      color: item.color || '#10B981',
+      unit: item.unit || item.standardizedUnit || totalUnit,
+    };
+  });
+
+  const activeSlice = hoveredIdx !== null && slices[hoveredIdx] ? slices[hoveredIdx] : null;
+
+  return (
+    <div
+      className={`rounded-3xl border p-6 shadow-xs flex flex-col justify-between transition-all ${
+        isDarkMode ? 'bg-[#122E23] border-[#1B4335]' : 'bg-white border-[#E5E9E5]'
+      }`}
+    >
+      <div>
+        {/* Card Header */}
+        <div className="flex items-start justify-between gap-3 mb-5">
+          <div>
+            <h3
+              className={`text-base sm:text-lg font-bold font-['Outfit'] tracking-tight ${
+                isDarkMode ? 'text-white' : 'text-[#0F392B]'
+              }`}
+            >
+              {title}
+            </h3>
+            {subtitle && (
+              <span className="text-xs text-gray-400 font-normal block mt-0.5">
+                {subtitle}
+              </span>
+            )}
+          </div>
+          {numericTotal > 0 && (
+            <span
+              className={`text-xs font-bold px-3 py-1 rounded-xl shrink-0 ${
+                isDarkMode
+                  ? 'bg-[#153A2A] text-emerald-400 border border-[#235841]'
+                  : 'bg-[#EAF8EC] text-[#16A34A] border border-[#C6EED0]'
+              }`}
+            >
+              {formatValue(numericTotal)} {totalUnit}
+            </span>
+          )}
+        </div>
+
+        {/* Content */}
+        {!hasData ? (
+          <div className="py-12 flex flex-col items-center justify-center text-center px-4">
+            <div
+              className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-3 ${
+                isDarkMode ? 'bg-[#153A2A] text-emerald-400' : 'bg-[#EAF8EC] text-emerald-600'
+              }`}
+            >
+              <EmptyIcon className="w-6 h-6" />
+            </div>
+            <p className={`text-sm font-semibold mb-1 ${isDarkMode ? 'text-gray-200' : 'text-gray-800'}`}>
+              {emptyMessage}
+            </p>
+            {emptySubtext && (
+              <p className="text-xs text-gray-400 max-w-sm">
+                {emptySubtext}
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-col sm:flex-row items-center justify-around gap-6 my-2">
+            {/* SVG Doughnut */}
+            <div className="relative select-none shrink-0" style={{ width: size, height: size }}>
+              <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+                {/* Background Track */}
+                <circle
+                  cx={size / 2}
+                  cy={size / 2}
+                  r={radius}
+                  fill="transparent"
+                  stroke={isDarkMode ? '#173E30' : '#F1F5F9'}
+                  strokeWidth={strokeWidth}
+                />
+
+                {/* Slices rotated -90deg so arc starts at 12 o'clock */}
+                <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
+                  {slices.map((slice, i) => {
+                    if (slice.val <= 0) return null;
+                    const isHovered = hoveredIdx === i;
+                    return (
+                      <circle
+                        key={slice.name || i}
+                        cx={size / 2}
+                        cy={size / 2}
+                        r={radius}
+                        fill="transparent"
+                        stroke={slice.color}
+                        strokeWidth={isHovered ? strokeWidth + 4 : strokeWidth}
+                        strokeDasharray={`${slice.arcLength} ${circumference}`}
+                        strokeDashoffset={-slice.offset}
+                        className="transition-all duration-200 cursor-pointer"
+                        onMouseEnter={() => setHoveredIdx(i)}
+                        onMouseLeave={() => setHoveredIdx(null)}
+                      />
+                    );
+                  })}
+                </g>
+              </svg>
+
+              {/* Center Text */}
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-3">
+                <span
+                  className={`text-xl sm:text-2xl font-black font-['Outfit'] tracking-tight ${
+                    isDarkMode ? 'text-white' : 'text-[#0F392B]'
+                  }`}
+                >
+                  {activeSlice
+                    ? `${formatValue(activeSlice.val)} ${activeSlice.unit}`
+                    : `${formatValue(numericTotal)} ${totalUnit}`}
+                </span>
+                <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider max-w-[120px] truncate mt-0.5">
+                  {activeSlice
+                    ? `${activeSlice.name} (${activeSlice.pct}%)`
+                    : centerLabel}
+                </span>
+              </div>
+            </div>
+
+            {/* Legend */}
+            <div className="flex flex-col gap-2 w-full max-w-[270px] text-xs">
+              {slices.map((slice, i) => {
+                const isHovered = hoveredIdx === i;
+                return (
+                  <div
+                    key={slice.name || i}
+                    onMouseEnter={() => setHoveredIdx(i)}
+                    onMouseLeave={() => setHoveredIdx(null)}
+                    className={`flex items-center justify-between p-2 rounded-xl cursor-pointer transition-all ${
+                      isHovered
+                        ? (isDarkMode ? 'bg-[#153A2A]' : 'bg-gray-100')
+                        : 'hover:bg-gray-50 dark:hover:bg-[#153A2A]/40'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 truncate mr-2">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: slice.color }}
+                      />
+                      <span className={`truncate font-medium ${isDarkMode ? 'text-gray-200' : 'text-gray-700'}`}>
+                        {slice.name}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-right shrink-0">
+                      <span className={`font-bold ${isDarkMode ? 'text-white' : 'text-[#0F392B]'}`}>
+                        {formatValue(slice.val)} {slice.unit}
+                      </span>
+                      <span className="text-[11px] font-semibold text-gray-400 min-w-[42px] text-right">
+                        ({slice.pct}%)
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div
+        className={`mt-5 pt-3.5 border-t text-[11px] text-gray-400 flex items-center justify-between ${
+          isDarkMode ? 'border-[#1B4335]' : 'border-gray-100'
+        }`}
+      >
+        <span>{footerNote}</span>
+        <span className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 shrink-0 ml-2">
+          <ShieldCheck className="w-3.5 h-3.5" />
+          Verified
+        </span>
+      </div>
+    </div>
+  );
+}
 
 export default function ImpactPlaceholder({ user, isDarkMode = false, onNavigateToTab }) {
   const [impactData, setImpactData] = useState(null);
@@ -42,14 +277,24 @@ export default function ImpactPlaceholder({ user, isDarkMode = false, onNavigate
     if (!isSilent) setLoading(true);
     setError(null);
     try {
-      const [sumRes, histRes, factRes] = await Promise.all([
+      const [sumRes, histRes, factRes, distRes] = await Promise.all([
         fetchStudentImpactSummaryApi(),
         fetchStudentImpactHistoryApi(),
         fetchOfficialFactorsApi(),
+        fetchStudentImpactDistributionApi(),
       ]);
 
       if (sumRes.success && sumRes.impact) {
-        setImpactData(sumRes.impact);
+        const impactMerged = {
+          ...sumRes.impact,
+          ...(distRes?.success ? {
+            activityDistribution: distRes.activityDistribution || sumRes.impact.activityDistribution,
+            totalApprovedActivities: distRes.totalApprovedActivities !== undefined ? distRes.totalApprovedActivities : sumRes.impact.totalApprovedActivities,
+            wasteSegregation: distRes.wasteSegregation || sumRes.impact.wasteSegregation,
+            totalApprovedWasteKg: distRes.totalApprovedWasteKg !== undefined ? distRes.totalApprovedWasteKg : sumRes.impact.totalApprovedWasteKg,
+          } : {}),
+        };
+        setImpactData(impactMerged);
       } else {
         setError('Unable to load your environmental impact metrics. Please try again.');
       }
@@ -74,7 +319,7 @@ export default function ImpactPlaceholder({ user, isDarkMode = false, onNavigate
     loadImpactData();
   }, [loadImpactData]);
 
-  // Real-time synchronization on window focus, visibility change, and 15s polling
+  // Real-time synchronization on window focus, visibility change, and events
   useEffect(() => {
     const handleFocus = () => loadImpactData(true);
     const handleVisibility = () => {
@@ -82,39 +327,34 @@ export default function ImpactPlaceholder({ user, isDarkMode = false, onNavigate
         loadImpactData(true);
       }
     };
+    const handleDataUpdated = () => {
+      loadImpactData(true);
+    };
 
     window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('ecotrack:data-updated', handleDataUpdated);
+    window.addEventListener('ecotrack:activity-status-changed', handleDataUpdated);
     const intervalId = setInterval(() => {
       if (document.visibilityState === 'visible') {
         loadImpactData(true);
       }
-    }, 15000);
+    }, 10000);
 
     return () => {
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('ecotrack:data-updated', handleDataUpdated);
+      window.removeEventListener('ecotrack:activity-status-changed', handleDataUpdated);
       clearInterval(intervalId);
     };
   }, [loadImpactData]);
 
   // Environmental Contribution Metric Cards (Derived strictly from verified MySQL records)
+  // Preserves 5 verified impact cards; "Verified Waste Recycled" and "Verified Energy Saved" are removed from UI per specification
   const metricCards = useMemo(() => {
     const data = impactData || {};
     return [
-      {
-        id: 'waste',
-        title: 'Verified Waste Recycled',
-        value: Number(data.verifiedWasteRecycledKg || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }),
-        unit: 'kg recycled',
-        icon: Recycle,
-        color: 'text-[#0284C7]',
-        bg: 'bg-[#E9F4FE]',
-        border: 'border-[#C3E1FA]',
-        standardLabel: 'MoEFCC SWM Rules 2016',
-        authority: 'Ministry of Environment, Forest and Climate Change',
-        infoKey: 'MOEFCC_SWM_RECYCLING',
-      },
       {
         id: 'trees',
         title: 'Verified Trees Planted',
@@ -140,19 +380,6 @@ export default function ImpactPlaceholder({ user, isDarkMode = false, onNavigate
         standardLabel: 'CWC Water Audit Protocol',
         authority: 'Central Water Commission, Ministry of Jal Shakti',
         infoKey: 'CWC_WATER_CONSERVATION',
-      },
-      {
-        id: 'energy',
-        title: 'Verified Energy Saved',
-        value: Number(data.verifiedEnergySavedKWh || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }),
-        unit: 'kWh conserved',
-        icon: Zap,
-        color: 'text-[#D97706]',
-        bg: 'bg-[#FEF7DC]',
-        border: 'border-[#FDE68A]',
-        standardLabel: 'BEE Impact Protocol',
-        authority: 'Bureau of Energy Efficiency, Ministry of Power',
-        infoKey: 'BEE_ENERGY_CONSERVATION',
       },
       {
         id: 'co2',
@@ -195,6 +422,33 @@ export default function ImpactPlaceholder({ user, isDarkMode = false, onNavigate
       },
     ];
   }, [impactData]);
+
+  // Activity distribution across the 5 standard categories
+  const activityDistributionList = useMemo(() => {
+    if (impactData?.activityDistribution && impactData.activityDistribution.length > 0) {
+      return impactData.activityDistribution;
+    }
+    return [
+      { category: 'Waste & Recycling', count: 0, percentage: 0, color: '#0284C7' },
+      { category: 'Tree Planting & Biodiversity', count: 0, percentage: 0, color: '#16A34A' },
+      { category: 'Sustainable Transport', count: 0, percentage: 0, color: '#10B981' },
+      { category: 'Energy & Water Conservation', count: 0, percentage: 0, color: '#F59E0B' },
+      { category: 'Community & Awareness', count: 0, percentage: 0, color: '#8B5CF6' },
+    ];
+  }, [impactData?.activityDistribution]);
+
+  // Waste segregation breakdown across Plastic, Glass, Paper, E-waste, and Metal
+  const wasteSegregationList = useMemo(() => {
+    if (impactData?.wasteSegregation && impactData.wasteSegregation.length > 0) {
+      return impactData.wasteSegregation;
+    }
+    return [
+      { wasteType: 'Plastic', category: 'Plastic', quantity: 0, unit: 'kg', percentage: 0, color: '#0284C7' },
+      { wasteType: 'Glass', category: 'Glass', quantity: 0, unit: 'kg', percentage: 0, color: '#10B981' },
+      { wasteType: 'Paper', category: 'Paper', quantity: 0, unit: 'kg', percentage: 0, color: '#F59E0B' },
+      { wasteType: 'E-waste', category: 'E-waste', quantity: 0, unit: 'kg', percentage: 0, color: '#EC4899' },
+    ];
+  }, [impactData?.wasteSegregation]);
 
   // Open calculation modal for a specific factor or impact entry
   const handleOpenFactorInfo = (factorKey) => {
@@ -440,9 +694,9 @@ export default function ImpactPlaceholder({ user, isDarkMode = false, onNavigate
         </div>
       )}
 
-      {/* 3. Metrics Row: 6 Verified Environmental Contribution Cards */}
+      {/* 3. Metrics Row: 5 Verified Environmental Contribution Cards */}
       {impactData && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 mb-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5 mb-8">
           {metricCards.map((m) => {
             const Icon = m.icon;
             return (
@@ -510,6 +764,43 @@ export default function ImpactPlaceholder({ user, isDarkMode = false, onNavigate
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* 3b. Student Impact Doughnut Charts: My Activity Distribution & My Waste Segregation */}
+      {impactData && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+          {/* Chart 1: My Activity Distribution */}
+          <StudentDoughnutCard
+            title="My Activity Distribution"
+            subtitle="Distribution of approved activities across campus action tracks"
+            items={activityDistributionList}
+            totalValue={impactData.totalApprovedActivities || 0}
+            totalUnit="activities"
+            centerLabel="Total Approved"
+            emptyMessage="No approved activities yet. Start logging your sustainability actions!"
+            emptySubtext="Once your submitted activities are verified and approved by the campus board, your category distribution will appear here."
+            emptyIcon={CheckCircle2}
+            isDarkMode={isDarkMode}
+            formatValue={(v) => Number(v || 0).toLocaleString('en-IN')}
+            footerNote="Verified submissions across all 5 standard sustainability tracks."
+          />
+
+          {/* Chart 2: My Waste Segregation */}
+          <StudentDoughnutCard
+            title="My Waste Segregation"
+            subtitle="Quantities of approved waste segregated and diverted from landfills"
+            items={wasteSegregationList}
+            totalValue={impactData.totalApprovedWasteKg || 0}
+            totalUnit="kg"
+            centerLabel="Total Waste"
+            emptyMessage="No approved waste segregation records yet."
+            emptySubtext="Log your plastic, glass, paper, e-waste, or metal recycling activities in Track Activities to see your waste segregation breakdown."
+            emptyIcon={Recycle}
+            isDarkMode={isDarkMode}
+            formatValue={(v) => Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+            footerNote="Physical materials diverted from landfills per MoEFCC SWM guidelines."
+          />
         </div>
       )}
 

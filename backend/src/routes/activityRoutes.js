@@ -13,6 +13,7 @@ import {
   getStudentImpactSummaryHandler,
   getStudentImpactHistoryHandler,
   getOfficialFactorsHandler,
+  getStudentImpactDistributionHandler,
 } from '../controllers/activityController.js';
 import { requireAuth, requireAdmin } from '../middleware/authMiddleware.js';
 import { uploadActivityPhoto, handleUpload } from '../middleware/uploadMiddleware.js';
@@ -59,6 +60,13 @@ router.get(
 router.get(
   '/impact/factors',
   getOfficialFactorsHandler
+);
+
+// 2f. Get student impact distribution and waste segregation stats
+router.get(
+  '/impact/distribution',
+  requireAuth,
+  getStudentImpactDistributionHandler
 );
 
 // 3. Administrator route: activity verification statistics (7 KPI cards)
