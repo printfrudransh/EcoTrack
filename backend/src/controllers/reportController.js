@@ -1,4 +1,5 @@
 import { pool } from '../config/db.js';
+import { persistUploadedFile } from '../middleware/uploadMiddleware.js';
 
 const VALID_REPORT_CATEGORIES = [
   'Garbage dumping or overflowing bins',
@@ -54,10 +55,17 @@ export async function submitReport(req, res) {
 
     const obsDate = (dateObserved || '').trim() || new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
-    // 5. Process Optional Photo Evidence
+    // 5. Process Optional Photo Evidence (Vercel Blob or local disk)
     let photoUrl = null;
     if (req.file) {
-      photoUrl = `/uploads/reports/${req.file.filename}`;
+      try {
+        photoUrl = await persistUploadedFile(req.file, 'reports');
+      } catch (uploadErr) {
+        return res.status(uploadErr.statusCode || 500).json({
+          success: false,
+          error: uploadErr.message || 'Failed to store uploaded report image.',
+        });
+      }
     }
 
     // Generate safe unique Reference ID

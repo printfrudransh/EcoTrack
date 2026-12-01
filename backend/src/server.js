@@ -21,6 +21,7 @@ import { getLeaderboard } from './controllers/authController.js';
 import { requireAuth } from './middleware/authMiddleware.js';
 import { uploadBaseDir } from './middleware/uploadMiddleware.js';
 import { initializeDatabase, pool } from './config/db.js';
+import { MySQLSessionStore } from './config/sessionStore.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -72,21 +73,8 @@ app.use(cors({
 
 app.use(express.json());
 
-// Session-based authentication with HttpOnly cookies (same-site on shared Vercel domain)
-app.use(session({
-  name: 'ecotrack_session',
-  secret: process.env.SESSION_SECRET || 'ecotrack_secure_session_secret_2026_campus_green',
-  resave: false,
-  saveUninitialized: false,
-  cookie: {
-    httpOnly: true,
-    secure: isProd,
-    sameSite: 'lax',
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-  },
-}));
-
 // Memoized lazy database initialization for serverless/Fluid Compute invocations
+// Runs before session middleware so the persistent sessions table is ready on cold start
 let dbInitPromise = null;
 function ensureDatabaseInitialized() {
   if (!dbInitPromise) {
@@ -110,6 +98,21 @@ app.use(async (req, res, next) => {
     });
   }
 });
+
+// Session-based authentication with HttpOnly cookies backed by MySQL/TiDB store
+app.use(session({
+  name: 'ecotrack_session',
+  secret: process.env.SESSION_SECRET || 'ecotrack_secure_session_secret_2026_campus_green',
+  store: new MySQLSessionStore(),
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+  },
+}));
 
 // Request Logger in dev
 app.use((req, res, next) => {

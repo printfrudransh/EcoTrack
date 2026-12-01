@@ -1,4 +1,5 @@
 import { pool } from '../config/db.js';
+import { persistUploadedFile } from '../middleware/uploadMiddleware.js';
 import { calculateActivityReward } from '../utils/pointsFormulaEvaluator.js';
 import {
   recordActivityEnvironmentalImpacts,
@@ -154,17 +155,24 @@ export async function submitActivity(req, res) {
     // 5. Validate Date
     const activityDate = (date || '').trim() || new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
-    // 6. Photo Evidence Validation
-    let photoUrl = null;
-    if (req.file) {
-      photoUrl = `/uploads/activities/${req.file.filename}`;
-    }
-
-    if (categoryConfig.photoRequired && !photoUrl) {
+    // 6. Photo Evidence Validation & Persistent Upload
+    if (categoryConfig.photoRequired && !req.file) {
       return res.status(400).json({
         success: false,
         error: `Photo evidence is required for submissions in "${categoryConfig.title}".`,
       });
+    }
+
+    let photoUrl = null;
+    if (req.file) {
+      try {
+        photoUrl = await persistUploadedFile(req.file, 'activities');
+      } catch (uploadErr) {
+        return res.status(uploadErr.statusCode || 500).json({
+          success: false,
+          error: uploadErr.message || 'Failed to store uploaded evidence image.',
+        });
+      }
     }
 
     // Rapid duplicate submission protection (double-clicks / repeat network requests within 15s)
