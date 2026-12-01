@@ -1,0 +1,5 @@
+# Ignore uploaded files in development
+*
+!.gitignore
+!*/
+!.gitkeep

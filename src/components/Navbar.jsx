@@ -2,13 +2,15 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Moon, Sun, Menu, X, Leaf } from 'lucide-react';
 
-export default function Navbar({ 
-  activeNav, 
-  setActiveNav, 
-  isDarkMode, 
-  setIsDarkMode, 
+export default function Navbar({
+  activeNav,
+  setActiveNav,
+  isDarkMode,
+  setIsDarkMode,
   onSignUpClick,
-  onNavigate 
+  onNavigate,
+  isAuthenticated = false,
+  user = null,
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -16,6 +18,7 @@ export default function Navbar({
     { name: 'Home', id: 'home' },
     { name: 'About', id: 'about' },
     { name: 'Features', id: 'features' },
+    { name: 'Dashboard', id: 'dashboard' },
     { name: 'Impact', id: 'impact' },
     { name: 'Contact', id: 'contact' },
   ];
@@ -29,29 +32,29 @@ export default function Navbar({
   return (
     <header className="sticky top-0 z-50 w-full px-6 sm:px-10 lg:px-16 py-4 bg-[#031611]/85 backdrop-blur-md border-b border-[#54F0AE]/15 transition-all duration-300">
       <div className="max-w-7xl mx-auto flex items-center justify-between">
-        
+
         {/* Brand Logo & Name */}
-        <button 
+        <button
           onClick={() => handleNavClick('home')}
           className="flex items-center gap-3 group focus:outline-none text-left"
         >
           {/* Stylized leaf logo matching reference image */}
           <div className="relative flex items-center justify-center w-10 h-10 transition-transform duration-300 group-hover:scale-110">
-            <svg 
-              viewBox="0 0 36 36" 
-              fill="none" 
+            <svg
+              viewBox="0 0 36 36"
+              fill="none"
               xmlns="http://www.w3.org/2000/svg"
               className="w-9 h-9 drop-shadow-[0_0_12px_rgba(89,227,156,0.65)]"
             >
-              <path 
-                d="M32 4C32 4 22 5 13 14C4 23 4 32 4 32C4 32 13 32 22 23C31 14 32 4 32 4Z" 
-                fill="#59E39C" 
+              <path
+                d="M32 4C32 4 22 5 13 14C4 23 4 32 4 32C4 32 13 32 22 23C31 14 32 4 32 4Z"
+                fill="#59E39C"
               />
-              <path 
-                d="M13 23L23 13" 
-                stroke="#031611" 
-                strokeWidth="2.5" 
-                strokeLinecap="round" 
+              <path
+                d="M13 23L23 13"
+                stroke="#031611"
+                strokeWidth="2.5"
+                strokeLinecap="round"
               />
             </svg>
           </div>
@@ -101,12 +104,12 @@ export default function Navbar({
             )}
           </button>
 
-          {/* Sign Up Button (Lime-to-Mint Gradient Pill) */}
+          {/* Action Button: My Dashboard if authenticated, else Sign In */}
           <button
             onClick={onSignUpClick}
-            className="glow-btn-primary px-7 py-2.5 rounded-full font-semibold text-sm tracking-wide transition-all cursor-pointer font-['Outfit']"
+            className="glow-btn-primary px-6 py-2.5 rounded-full font-semibold text-sm tracking-wide transition-all cursor-pointer font-['Outfit']"
           >
-            Sign Up
+            {isAuthenticated ? (user?.role === 'admin' ? 'Admin Portal' : 'My Dashboard') : 'Sign In'}
           </button>
         </div>
 
@@ -119,7 +122,7 @@ export default function Navbar({
           >
             {isDarkMode ? <Moon className="w-4 h-4 fill-white" /> : <Sun className="w-4 h-4 text-[#B7FF91]" />}
           </button>
-          
+
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="p-2.5 rounded-xl bg-[#061F19]/80 border border-[#59E39C]/30 text-white hover:text-[#59E39C] focus:outline-none"
@@ -161,7 +164,7 @@ export default function Navbar({
                 }}
                 className="w-full glow-btn-primary py-3 rounded-xl font-semibold text-center"
               >
-                Sign Up
+                {isAuthenticated ? (user?.role === 'admin' ? 'Admin Portal' : 'My Dashboard') : 'Sign In'}
               </button>
             </div>
           </motion.div>
