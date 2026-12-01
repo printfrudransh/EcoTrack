@@ -144,9 +144,12 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
         loadActivitiesAndReports(true);
       }
     };
+    const handleDataUpdated = () => loadActivitiesAndReports(true);
 
     window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('ecotrack:data-updated', handleDataUpdated);
+    window.addEventListener('ecotrack:activity-status-changed', handleDataUpdated);
 
     // Periodic refresh every 15s so admin approvals reflect in real-time
     const interval = setInterval(() => {
@@ -158,6 +161,8 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
     return () => {
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('ecotrack:data-updated', handleDataUpdated);
+      window.removeEventListener('ecotrack:activity-status-changed', handleDataUpdated);
       clearInterval(interval);
     };
   }, [user]);
@@ -239,8 +244,9 @@ export default function TrackActivitiesDashboard({ user, onToast, isDarkMode = f
       title: 'Activity Logged!',
       message: `Successfully recorded "${normalized.activityName}". Status: Pending verification.`,
     });
-    // Immediately reload latest records and summary from MySQL database
+    // Immediately reload latest records and summary from MySQL database & notify other views
     loadActivitiesAndReports(true);
+    window.dispatchEvent(new CustomEvent('ecotrack:data-updated'));
   };
 
   const getStatusBadge = (status) => {

@@ -13,13 +13,15 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { fetchLeaderboardUsers } from '../services/auth';
+import CommunityImpactSection from './community/CommunityImpactSection';
 
 /**
  * Campus Green Leaderboard Component
  * Displays real student rankings calculated strictly from verified MySQL points_transactions ledger.
- * Supports Time Period (All Time, This Month, This Year) and Department filters.
+ * Supports two sections: Student Leaderboard & Community Impact (explore & compare students).
  */
 export default function LeaderboardPlaceholder({ user, isDarkMode = false, onNavigateToLogActivity }) {
+  const [activeSection, setActiveSection] = useState('leaderboard'); // 'leaderboard' | 'community'
   const [rankedUsers, setRankedUsers] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [selectedPeriod, setSelectedPeriod] = useState('all'); // 'all' | 'monthly' | 'yearly'
@@ -131,27 +133,31 @@ export default function LeaderboardPlaceholder({ user, isDarkMode = false, onNav
                 isDarkMode ? 'text-white' : 'text-[#0F392B]'
               }`}
             >
-              Campus Green Leaderboard
+              {activeSection === 'community' ? 'Community Impact & Comparison' : 'Campus Green Leaderboard'}
             </h1>
             <p className="text-xs sm:text-sm text-gray-400 mt-1">
-              Honoring student changemakers and academic departments driving verified eco-contributions.
+              {activeSection === 'community'
+                ? 'Explore verified student sustainability contributions, track category breakdowns, and compare impact.'
+                : 'Honoring student changemakers and academic departments driving verified eco-contributions.'}
             </p>
           </div>
 
           <div className="flex items-center gap-2.5">
-            <button
-              onClick={handleManualRefresh}
-              disabled={isRefreshing}
-              className={`p-2.5 rounded-2xl border transition-colors cursor-pointer flex items-center justify-center ${
-                isDarkMode
-                  ? 'bg-[#153A2A] border-[#235841] text-gray-300 hover:text-white hover:bg-[#1E4D38]'
-                  : 'bg-white border-gray-200 text-gray-600 hover:text-gray-900 hover:bg-gray-50'
-              }`}
-              title="Refresh standings"
-              aria-label="Refresh leaderboard"
-            >
-              <RotateCcw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#16A34A]' : ''}`} />
-            </button>
+            {activeSection === 'leaderboard' && (
+              <button
+                onClick={handleManualRefresh}
+                disabled={isRefreshing}
+                className={`p-2.5 rounded-2xl border transition-colors cursor-pointer flex items-center justify-center ${
+                  isDarkMode
+                    ? 'bg-[#153A2A] border-[#235841] text-gray-300 hover:text-white hover:bg-[#1E4D38]'
+                    : 'bg-white border-gray-200 text-gray-600 hover:text-gray-900 hover:bg-gray-50'
+                }`}
+                title="Refresh standings"
+                aria-label="Refresh leaderboard"
+              >
+                <RotateCcw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#16A34A]' : ''}`} />
+              </button>
+            )}
 
             <span
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold border ${
@@ -164,7 +170,54 @@ export default function LeaderboardPlaceholder({ user, isDarkMode = false, onNav
             </span>
           </div>
         </div>
+
+        {/* Section Tabs: 1. Student Leaderboard | 2. Community Impact */}
+        <div
+          className={`mt-5 pt-5 border-t flex flex-wrap items-center gap-2 ${
+            isDarkMode ? 'border-[#1B4335]' : 'border-gray-100'
+          }`}
+        >
+          <div className="inline-flex items-center gap-1.5 bg-gray-100/80 dark:bg-[#0D231C] p-1 rounded-2xl border border-gray-200/60 dark:border-[#1E4336]">
+            <button
+              type="button"
+              onClick={() => setActiveSection('leaderboard')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                activeSection === 'leaderboard'
+                  ? isDarkMode
+                    ? 'bg-[#16A34A] text-white shadow-xs'
+                    : 'bg-white text-[#0F392B] shadow-xs'
+                  : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-200'
+              }`}
+            >
+              <Trophy className="w-3.5 h-3.5" />
+              <span>Student Leaderboard</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection('community')}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                activeSection === 'community'
+                  ? isDarkMode
+                    ? 'bg-[#16A34A] text-white shadow-xs'
+                    : 'bg-white text-[#0F392B] shadow-xs'
+                  : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-200'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Community Impact</span>
+            </button>
+          </div>
+        </div>
       </div>
+
+      {activeSection === 'community' ? (
+        <CommunityImpactSection
+          user={user}
+          isDarkMode={isDarkMode}
+          onBackToLeaderboard={() => setActiveSection('leaderboard')}
+        />
+      ) : (
+        <>
 
       {/* 2. Filter Controls Bar */}
       <div
@@ -500,6 +553,8 @@ export default function LeaderboardPlaceholder({ user, isDarkMode = false, onNav
               </table>
             </div>
           </div>
+        </>
+      )}
         </>
       )}
     </div>

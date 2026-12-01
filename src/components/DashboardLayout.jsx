@@ -102,7 +102,11 @@ export default function DashboardLayout({
             <ImpactPlaceholder user={user} isDarkMode={isDarkMode} onNavigateToTab={setActiveTab} />
           )}
           {activeTab === 'leaderboard' && (
-            <LeaderboardPlaceholder user={user} isDarkMode={isDarkMode} />
+            <LeaderboardPlaceholder
+              user={user}
+              isDarkMode={isDarkMode}
+              onNavigateToLogActivity={() => setActiveTab('activities')}
+            />
           )}
           {activeTab === 'settings' && (
             <SettingsPage

@@ -100,6 +100,31 @@ export default function ReportIssuePage({ user, onToast, isDarkMode = false }) {
 
   useEffect(() => {
     loadReports();
+
+    const handleFocus = () => loadReports();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        loadReports();
+      }
+    };
+    const handleDataUpdated = () => loadReports();
+
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('ecotrack:data-updated', handleDataUpdated);
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadReports();
+      }
+    }, 15000);
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('ecotrack:data-updated', handleDataUpdated);
+      clearInterval(interval);
+    };
   }, [user]);
 
   const handlePhotoUpload = (e) => {
@@ -185,8 +210,9 @@ export default function ReportIssuePage({ user, onToast, isDarkMode = false }) {
           message: `Your reference ID is ${normalized.referenceId}. Status: Pending verification.`,
         });
 
-        // Re-sync with MySQL
+        // Re-sync with MySQL and notify listeners
         loadReports();
+        window.dispatchEvent(new CustomEvent('ecotrack:data-updated'));
       } else {
         setValidationError(res.error || 'Failed to submit report to server.');
       }

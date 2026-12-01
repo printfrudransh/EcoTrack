@@ -655,6 +655,186 @@ export async function removeActivityEnvironmentalImpacts(activityId, connection)
   );
 }
 
+export const STANDARD_ACTIVITY_CATEGORIES = [
+  { id: 'waste-recycling', name: 'Waste & Recycling', color: '#0284C7' },
+  { id: 'tree-planting', name: 'Tree Planting & Biodiversity', color: '#16A34A' },
+  { id: 'sustainable-transport', name: 'Sustainable Transport', color: '#10B981' },
+  { id: 'energy-water', name: 'Energy & Water Conservation', color: '#F59E0B' },
+  { id: 'community-awareness', name: 'Community & Awareness', color: '#8B5CF6' },
+];
+
+const WASTE_STREAM_COLORS = {
+  'Plastic': '#0284C7',
+  'Glass': '#10B981',
+  'Paper': '#F59E0B',
+  'E-waste': '#EC4899',
+  'Metal': '#64748B',
+};
+
+function normalizeWasteCategoryName(wasteCat, actName = '', statement = '') {
+  const raw = (wasteCat || '').trim();
+  if (raw && raw !== 'All' && raw !== 'All Categories') {
+    const lower = raw.toLowerCase();
+    if (lower.includes('plastic')) return 'Plastic';
+    if (lower.includes('glass')) return 'Glass';
+    if (lower.includes('paper') || lower.includes('cardboard')) return 'Paper';
+    if (lower.includes('e-waste') || lower.includes('electronic') || lower.includes('battery')) return 'E-waste';
+    if (lower.includes('metal') || lower.includes('can') || lower.includes('tin') || lower.includes('aluminum')) return 'Metal';
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  }
+  const combined = `${actName} ${statement}`.toLowerCase();
+  if (combined.includes('e-waste') || combined.includes('electronic') || combined.includes('battery')) return 'E-waste';
+  if (combined.includes('plastic') || combined.includes('bottle') || combined.includes('polythene')) return 'Plastic';
+  if (combined.includes('glass') || combined.includes('jar')) return 'Glass';
+  if (combined.includes('paper') || combined.includes('cardboard') || combined.includes('newspaper')) return 'Paper';
+  if (combined.includes('metal') || combined.includes('tin') || combined.includes('aluminum') || combined.includes('can')) return 'Metal';
+  return 'Plastic';
+}
+
+function convertWasteQtyToKg(quantityStr, unitStr) {
+  const qty = parseFloat(quantityStr);
+  if (isNaN(qty) || qty <= 0) return 0;
+  const u = (unitStr || 'kg').toLowerCase().trim();
+  if (u === 'g' || u === 'gram' || u === 'grams') {
+    return Math.round((qty / 1000) * 1000) / 1000;
+  }
+  if (u === 'tonne' || u === 'ton' || u === 'tons' || u === 'tonnes' || u === 'mt') {
+    return qty * 1000;
+  }
+  if (u === 'kg' || u === 'kgs' || u === 'kilogram' || u === 'kilograms') {
+    return qty;
+  }
+  return 0; // Incompatible units (e.g. hours, trips) are excluded
+}
+
+/**
+ * Shared computation for approved Activity Distribution (5 categories) and Waste Segregation (kg deduplicated across stages)
+ */
+export async function getStudentActivityAndWasteDistribution(userId, connection = pool, { alwaysIncludeMetal = false } = {}) {
+  const [actCatRows] = await connection.query(`
+    SELECT
+      category_id,
+      category_name,
+      COUNT(*) AS approved_count
+    FROM activities
+    WHERE user_id = ? AND status = 'Approved'
+    GROUP BY category_id, category_name
+  `, [userId]);
+
+  const actCatMap = new Map();
+  let totalApprovedActs = 0;
+  for (const r of actCatRows) {
+    const cId = r.category_id;
+    const count = Number(r.approved_count || 0);
+    actCatMap.set(cId, (actCatMap.get(cId) || 0) + count);
+    totalApprovedActs += count;
+  }
+
+  const activityDistribution = STANDARD_ACTIVITY_CATEGORIES.map((cat) => {
+    const count = actCatMap.get(cat.id) || 0;
+    const percentage = totalApprovedActs > 0
+      ? Math.round((count / totalApprovedActs) * 1000) / 10
+      : 0;
+    return {
+      category: cat.name,
+      categoryId: cat.id,
+      approvedActivityCount: count,
+      count,
+      percentage,
+      color: cat.color,
+    };
+  });
+
+  const [wasteActivityRows] = await connection.query(`
+    SELECT
+      activity_id,
+      activity_name,
+      statement,
+      quantity,
+      unit,
+      activity_date,
+      waste_category,
+      waste_activity_type
+    FROM activities
+    WHERE user_id = ?
+      AND status = 'Approved'
+      AND (
+        category_id = 'waste-recycling'
+        OR category_name LIKE '%Waste%'
+        OR category_name LIKE '%Recycling%'
+        OR (waste_category IS NOT NULL AND waste_category != '')
+      )
+    ORDER BY activity_date ASC, activity_id ASC
+  `, [userId]);
+
+  const seenWasteBatches = new Set();
+  const wasteCategoryTotals = {
+    'Plastic': 0,
+    'Glass': 0,
+    'Paper': 0,
+    'E-waste': 0,
+    'Metal': 0,
+  };
+
+  for (const act of wasteActivityRows) {
+    const cat = normalizeWasteCategoryName(act.waste_category, act.activity_name, act.statement);
+    const qtyKg = convertWasteQtyToKg(act.quantity, act.unit);
+    if (qtyKg <= 0) continue;
+
+    // Deduplicate stages referring to the same physical waste batch
+    const batchKey = `${cat}_${act.activity_date || ''}_${qtyKg}`;
+    if (seenWasteBatches.has(batchKey)) {
+      continue;
+    }
+    seenWasteBatches.add(batchKey);
+
+    if (wasteCategoryTotals[cat] !== undefined) {
+      wasteCategoryTotals[cat] = Math.round((wasteCategoryTotals[cat] + qtyKg) * 1000) / 1000;
+    } else {
+      wasteCategoryTotals[cat] = qtyKg;
+    }
+  }
+
+  const totalApprovedWasteKg = Math.round(
+    (wasteCategoryTotals['Plastic'] +
+     wasteCategoryTotals['Glass'] +
+     wasteCategoryTotals['Paper'] +
+     wasteCategoryTotals['E-waste'] +
+     wasteCategoryTotals['Metal']) * 100
+  ) / 100;
+
+  const coreWasteCats = alwaysIncludeMetal
+    ? ['Plastic', 'Glass', 'Paper', 'Metal', 'E-waste']
+    : ['Plastic', 'Glass', 'Paper', 'E-waste'];
+  if (!alwaysIncludeMetal && wasteCategoryTotals['Metal'] > 0) {
+    coreWasteCats.push('Metal');
+  }
+
+  const wasteSegregation = coreWasteCats.map((cat) => {
+    const qty = Math.round((wasteCategoryTotals[cat] || 0) * 100) / 100;
+    const percentage = totalApprovedWasteKg > 0
+      ? Math.round((qty / totalApprovedWasteKg) * 1000) / 10
+      : 0;
+    return {
+      category: cat,
+      wasteType: cat,
+      approvedQuantity: qty,
+      quantity: qty,
+      unit: 'kg',
+      standardizedUnit: 'kg',
+      percentage,
+      color: WASTE_STREAM_COLORS[cat] || '#0284C7',
+    };
+  });
+
+  return {
+    totalApprovedActivities: totalApprovedActs,
+    activityDistribution,
+    totalApprovedWasteKg,
+    wasteSegregation,
+  };
+}
+
 /**
  * Get unified Student Impact Summary strictly from authenticated student MySQL records
  */
@@ -717,173 +897,12 @@ export async function getStudentImpactSummary(userId, connection = pool) {
     GROUP BY category_id, category_name
   `, [userId]);
 
-  // 1. My Activity Distribution: 5 standard EcoTrack categories
-  const STANDARD_CATEGORIES = [
-    { id: 'waste-recycling', name: 'Waste & Recycling', color: '#0284C7' },
-    { id: 'tree-planting', name: 'Tree Planting & Biodiversity', color: '#16A34A' },
-    { id: 'sustainable-transport', name: 'Sustainable Transport', color: '#10B981' },
-    { id: 'energy-water', name: 'Energy & Water Conservation', color: '#F59E0B' },
-    { id: 'community-awareness', name: 'Community & Awareness', color: '#8B5CF6' },
-  ];
-
-  const [actCatRows] = await connection.query(`
-    SELECT
-      category_id,
-      category_name,
-      COUNT(*) AS approved_count
-    FROM activities
-    WHERE user_id = ? AND status = 'Approved'
-    GROUP BY category_id, category_name
-  `, [userId]);
-
-  const actCatMap = new Map();
-  let totalApprovedActs = 0;
-  for (const r of actCatRows) {
-    const cId = r.category_id;
-    const count = Number(r.approved_count || 0);
-    actCatMap.set(cId, (actCatMap.get(cId) || 0) + count);
-    totalApprovedActs += count;
-  }
-
-  const activityDistribution = STANDARD_CATEGORIES.map((cat) => {
-    const count = actCatMap.get(cat.id) || 0;
-    const percentage = totalApprovedActs > 0
-      ? Math.round((count / totalApprovedActs) * 1000) / 10
-      : 0;
-    return {
-      category: cat.name,
-      categoryId: cat.id,
-      approvedActivityCount: count,
-      count,
-      percentage,
-      color: cat.color,
-    };
-  });
-
-  // 2. My Waste Segregation: Approved waste quantities converted to kilograms
-  const [wasteActivityRows] = await connection.query(`
-    SELECT
-      activity_id,
-      activity_name,
-      statement,
-      quantity,
-      unit,
-      activity_date,
-      waste_category,
-      waste_activity_type
-    FROM activities
-    WHERE user_id = ?
-      AND status = 'Approved'
-      AND (
-        category_id = 'waste-recycling'
-        OR category_name LIKE '%Waste%'
-        OR category_name LIKE '%Recycling%'
-        OR (waste_category IS NOT NULL AND waste_category != '')
-      )
-    ORDER BY activity_date ASC, activity_id ASC
-  `, [userId]);
-
-  function normalizeWasteCategoryName(wasteCat, actName = '', statement = '') {
-    const raw = (wasteCat || '').trim();
-    if (raw && raw !== 'All' && raw !== 'All Categories') {
-      const lower = raw.toLowerCase();
-      if (lower.includes('plastic')) return 'Plastic';
-      if (lower.includes('glass')) return 'Glass';
-      if (lower.includes('paper') || lower.includes('cardboard')) return 'Paper';
-      if (lower.includes('e-waste') || lower.includes('electronic') || lower.includes('battery')) return 'E-waste';
-      if (lower.includes('metal') || lower.includes('can') || lower.includes('tin') || lower.includes('aluminum')) return 'Metal';
-      return raw.charAt(0).toUpperCase() + raw.slice(1);
-    }
-    const combined = `${actName} ${statement}`.toLowerCase();
-    if (combined.includes('e-waste') || combined.includes('electronic') || combined.includes('battery')) return 'E-waste';
-    if (combined.includes('plastic') || combined.includes('bottle') || combined.includes('polythene')) return 'Plastic';
-    if (combined.includes('glass') || combined.includes('jar')) return 'Glass';
-    if (combined.includes('paper') || combined.includes('cardboard') || combined.includes('newspaper')) return 'Paper';
-    if (combined.includes('metal') || combined.includes('tin') || combined.includes('aluminum') || combined.includes('can')) return 'Metal';
-    return 'Plastic';
-  }
-
-  function convertWasteQtyToKg(quantityStr, unitStr) {
-    const qty = parseFloat(quantityStr);
-    if (isNaN(qty) || qty <= 0) return 0;
-    const u = (unitStr || 'kg').toLowerCase().trim();
-    if (u === 'g' || u === 'gram' || u === 'grams') {
-      return Math.round((qty / 1000) * 1000) / 1000;
-    }
-    if (u === 'tonne' || u === 'ton' || u === 'tons' || u === 'tonnes' || u === 'mt') {
-      return qty * 1000;
-    }
-    if (u === 'kg' || u === 'kgs' || u === 'kilogram' || u === 'kilograms') {
-      return qty;
-    }
-    return 0; // Incompatible units (e.g. hours, trips) are excluded
-  }
-
-  const seenWasteBatches = new Set();
-  const wasteCategoryTotals = {
-    'Plastic': 0,
-    'Glass': 0,
-    'Paper': 0,
-    'E-waste': 0,
-    'Metal': 0,
-  };
-
-  for (const act of wasteActivityRows) {
-    const cat = normalizeWasteCategoryName(act.waste_category, act.activity_name, act.statement);
-    const qtyKg = convertWasteQtyToKg(act.quantity, act.unit);
-    if (qtyKg <= 0) continue;
-
-    // Deduplicate stages referring to the same physical waste batch
-    const batchKey = `${cat}_${act.activity_date || ''}_${qtyKg}`;
-    if (seenWasteBatches.has(batchKey)) {
-      continue;
-    }
-    seenWasteBatches.add(batchKey);
-
-    if (wasteCategoryTotals[cat] !== undefined) {
-      wasteCategoryTotals[cat] = Math.round((wasteCategoryTotals[cat] + qtyKg) * 1000) / 1000;
-    } else {
-      wasteCategoryTotals[cat] = qtyKg;
-    }
-  }
-
-  const WASTE_COLORS = {
-    'Plastic': '#0284C7',
-    'Glass': '#10B981',
-    'Paper': '#F59E0B',
-    'E-waste': '#EC4899',
-    'Metal': '#64748B',
-  };
-
-  const totalApprovedWasteKg = Math.round(
-    (wasteCategoryTotals['Plastic'] +
-     wasteCategoryTotals['Glass'] +
-     wasteCategoryTotals['Paper'] +
-     wasteCategoryTotals['E-waste'] +
-     wasteCategoryTotals['Metal']) * 100
-  ) / 100;
-
-  const coreWasteCats = ['Plastic', 'Glass', 'Paper', 'E-waste'];
-  if (wasteCategoryTotals['Metal'] > 0) {
-    coreWasteCats.push('Metal');
-  }
-
-  const wasteSegregation = coreWasteCats.map((cat) => {
-    const qty = Math.round((wasteCategoryTotals[cat] || 0) * 100) / 100;
-    const percentage = totalApprovedWasteKg > 0
-      ? Math.round((qty / totalApprovedWasteKg) * 1000) / 10
-      : 0;
-    return {
-      category: cat,
-      wasteType: cat,
-      approvedQuantity: qty,
-      quantity: qty,
-      unit: 'kg',
-      standardizedUnit: 'kg',
-      percentage,
-      color: WASTE_COLORS[cat] || '#0284C7',
-    };
-  });
+  const {
+    totalApprovedActivities: totalApprovedActs,
+    activityDistribution,
+    totalApprovedWasteKg,
+    wasteSegregation,
+  } = await getStudentActivityAndWasteDistribution(userId, connection, { alwaysIncludeMetal: false });
 
   // Monthly trends (last 6 to 12 months)
   const [trendRows] = await connection.query(`
