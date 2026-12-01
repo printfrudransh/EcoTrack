@@ -25,6 +25,12 @@ if (process.env.DB_SOCKET) {
   dbConfig.socketPath = process.env.DB_SOCKET;
 }
 
+if (process.env.DB_SSL === 'true') {
+  dbConfig.ssl = {
+    rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false',
+  };
+}
+
 export const pool = mysql.createPool(dbConfig);
 
 /**
@@ -341,7 +347,10 @@ export async function initializeDatabase() {
     // Ensure columns exist if table was created previously
     try {
       await connection.query(`ALTER TABLE activity_point_rules MODIFY COLUMN reward_method ENUM('fixed', 'quantity_based', 'points_per_unit', 'tier_based', 'base_plus_quantity', 'custom_formula') DEFAULT 'fixed'`);
-      const [cols] = await connection.query(`SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='ecotrack_db' AND TABLE_NAME='activity_point_rules'`);
+      const [cols] = await connection.query(
+        `SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'activity_point_rules'`,
+        [dbConfig.database]
+      );
       const colNames = cols.map(c => c.COLUMN_NAME);
       if (!colNames.includes('base_points')) {
         await connection.query(`ALTER TABLE activity_point_rules ADD COLUMN base_points INT NOT NULL DEFAULT 0 AFTER fixed_points`);

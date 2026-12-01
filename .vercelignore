@@ -1,0 +1,16 @@
+.mysql_data
+my_local.cnf
+.mysql.log
+*.env
+.env
+.env.*
+backend/.env
+backend/uploads
+scripts
+ecotrack
+start-site.sh
+start-site.command
+start_site
+node_modules
+backend/node_modules
+dist
