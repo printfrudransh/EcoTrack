@@ -19,6 +19,7 @@ import {
 } from './controllers/activityController.js';
 import { getLeaderboard } from './controllers/authController.js';
 import { requireAuth } from './middleware/authMiddleware.js';
+import { uploadBaseDir } from './middleware/uploadMiddleware.js';
 import { initializeDatabase, pool } from './config/db.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -27,26 +28,51 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
 const app = express();
 const PORT = process.env.PORT || 5001;
-const isProd = process.env.NODE_ENV === 'production';
+const isVercel = Boolean(process.env.VERCEL);
+const isProd = process.env.NODE_ENV === 'production' || isVercel;
+
+// Trust reverse proxy headers (required for secure cookies behind Vercel)
+app.set('trust proxy', 1);
 
 // Validate environment
 if (!process.env.SESSION_SECRET && isProd) {
   console.warn('[Security Warning] SESSION_SECRET is not set in environment. Using default fallback.');
 }
 
+// Build allowed CORS origins for local dev, vercel dev, and Vercel preview/production deployments
+const allowedOrigins = new Set([
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+]);
+if (process.env.FRONTEND_URL) {
+  process.env.FRONTEND_URL.split(',').map((o) => o.trim()).filter(Boolean).forEach((o) => allowedOrigins.add(o));
+}
+if (process.env.VERCEL_URL) {
+  allowedOrigins.add(`https://${process.env.VERCEL_URL}`);
+}
+if (process.env.VERCEL_BRANCH_URL) {
+  allowedOrigins.add(`https://${process.env.VERCEL_BRANCH_URL}`);
+}
+if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+  allowedOrigins.add(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
+}
+
 // CORS Middleware with credentials support for session cookies
 app.use(cors({
-  origin: [
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-    process.env.FRONTEND_URL || 'http://localhost:5173',
-  ],
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error('Not allowed by CORS'));
+  },
   credentials: true,
 }));
 
 app.use(express.json());
 
-// Session-based authentication with HttpOnly cookies
+// Session-based authentication with HttpOnly cookies (same-site on shared Vercel domain)
 app.use(session({
   name: 'ecotrack_session',
   secret: process.env.SESSION_SECRET || 'ecotrack_secure_session_secret_2026_campus_green',
@@ -55,10 +81,35 @@ app.use(session({
   cookie: {
     httpOnly: true,
     secure: isProd,
-    sameSite: isProd ? 'none' : 'lax',
+    sameSite: 'lax',
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
   },
 }));
+
+// Memoized lazy database initialization for serverless/Fluid Compute invocations
+let dbInitPromise = null;
+function ensureDatabaseInitialized() {
+  if (!dbInitPromise) {
+    dbInitPromise = initializeDatabase().catch((err) => {
+      dbInitPromise = null;
+      throw err;
+    });
+  }
+  return dbInitPromise;
+}
+
+app.use(async (req, res, next) => {
+  try {
+    await ensureDatabaseInitialized();
+    next();
+  } catch (err) {
+    console.error('[Database Middleware Error]', err.message);
+    res.status(500).json({
+      success: false,
+      error: 'Database initialization failed.',
+    });
+  }
+});
 
 // Request Logger in dev
 app.use((req, res, next) => {
@@ -71,7 +122,7 @@ app.use((req, res, next) => {
 });
 
 // Static uploads directory (evidence images)
-app.use('/uploads', express.static(path.resolve(__dirname, '../uploads')));
+app.use('/uploads', express.static(uploadBaseDir));
 
 // Routes
 app.use('/api/auth', authRoutes);
@@ -112,10 +163,10 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
-// Start Server & Initialize Database
+// Start Server & Initialize Database when running locally (Vercel imports default export directly)
 async function startServer() {
   try {
-    await initializeDatabase();
+    await ensureDatabaseInitialized();
     app.listen(PORT, () => {
       console.log(`=================================================`);
       console.log(`🌱 EcoTrack Backend API (Phase 1) is running`);
@@ -130,4 +181,8 @@ async function startServer() {
   }
 }
 
-startServer();
+if (!isVercel) {
+  startServer();
+}
+
+export default app;
