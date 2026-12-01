@@ -27,6 +27,7 @@ import {
   fetchReportHistoryApi,
   fetchReportLocationSummaryApi,
 } from '../../services/reports';
+import { resolveMediaUrl } from '../../config/api';
 
 // 7 Standard Environmental Report Categories
 const REPORT_CATEGORIES_META = {
@@ -1130,11 +1131,11 @@ export default function ReportsManagementView({ isDarkMode = false }) {
                   </span>
                   {activeDrawerReport.photo_url ? (
                     <div
-                      onClick={() => setExpandedImage(activeDrawerReport.photo_url)}
+                      onClick={() => setExpandedImage(resolveMediaUrl(activeDrawerReport.photo_url))}
                       className="rounded-xl overflow-hidden border border-gray-200 dark:border-[#1E4336] max-h-56 bg-black flex items-center justify-center cursor-pointer group relative"
                     >
                       <img
-                        src={activeDrawerReport.photo_url}
+                        src={resolveMediaUrl(activeDrawerReport.photo_url)}
                         alt="Report evidence"
                         className="w-full h-full object-cover group-hover:scale-102 transition-transform"
                       />

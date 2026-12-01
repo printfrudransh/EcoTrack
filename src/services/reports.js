@@ -3,7 +3,9 @@
  * Communicates with backend MySQL Reports API endpoints
  */
 
-const API_BASE = '/api/reports';
+import { apiUrl } from '../config/api';
+
+const API_BASE = apiUrl('/api/reports');
 
 /**
  * Fetch authenticated student's issue reports from MySQL

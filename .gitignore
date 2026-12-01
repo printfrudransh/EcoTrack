@@ -27,3 +27,5 @@ my_local.cnf
 *.env
 .env
 .env.*
+!.env.example
+!backend/.env.example

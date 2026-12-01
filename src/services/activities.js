@@ -3,7 +3,9 @@
  * Communicates with backend MySQL Activities API endpoints
  */
 
-const API_BASE = '/api/activities';
+import { apiUrl } from '../config/api';
+
+const API_BASE = apiUrl('/api/activities');
 
 /**
  * Fetch authenticated student's activities from MySQL

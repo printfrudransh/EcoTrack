@@ -32,6 +32,7 @@ import {
 import { fetchLeaderboardUsers } from '../services/auth';
 import { fetchAdminActivitiesApi, updateActivityStatusApi } from '../services/activities';
 import { fetchAdminReportsApi, updateReportStatusApi } from '../services/reports';
+import { resolveMediaUrl } from '../config/api';
 
 // Subcomponents
 import AdminOverviewView from './admin/AdminOverviewView';
@@ -771,10 +772,10 @@ export default function AdminDashboard({
                     <span className="text-gray-400 block text-[10px] uppercase mb-1">Photo Evidence</span>
                     <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-[#1E4336] max-h-48 bg-black/10">
                       <img
-                        src={selectedActivity.photo_url}
+                        src={resolveMediaUrl(selectedActivity.photo_url)}
                         alt="Activity Evidence"
                         className="w-full h-full object-cover cursor-pointer"
-                        onClick={() => setSelectedPhotoPreview(selectedActivity.photo_url)}
+                        onClick={() => setSelectedPhotoPreview(resolveMediaUrl(selectedActivity.photo_url))}
                       />
                     </div>
                   </div>
@@ -918,10 +919,10 @@ export default function AdminDashboard({
                     <span className="text-gray-400 block text-[10px] uppercase mb-1">Attached Photo Evidence</span>
                     <div className="rounded-xl overflow-hidden border border-gray-200 dark:border-[#1E4336] max-h-48 bg-black/10">
                       <img
-                        src={selectedReport.photo_url}
+                        src={resolveMediaUrl(selectedReport.photo_url)}
                         alt="Report Evidence"
                         className="w-full h-full object-cover cursor-pointer"
-                        onClick={() => setSelectedPhotoPreview(selectedReport.photo_url)}
+                        onClick={() => setSelectedPhotoPreview(resolveMediaUrl(selectedReport.photo_url))}
                       />
                     </div>
                   </div>

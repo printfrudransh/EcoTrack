@@ -27,6 +27,7 @@ import {
   updateReportStatusApi
 } from '../services/reports';
 import confetti from 'canvas-confetti';
+import { resolveMediaUrl } from '../config/api';
 
 function normalizeReport(rep) {
   const rawDate = rep.date_observed || rep.dateObserved || rep.date || '';
@@ -44,7 +45,7 @@ function normalizeReport(rep) {
     description: rep.description,
     location: rep.location,
     dateObserved: formattedDate,
-    photoUrl: rep.photo_url || rep.photoUrl || null,
+    photoUrl: resolveMediaUrl(rep.photo_url || rep.photoUrl || null),
     status: rep.status || 'Pending',
     adminNote: rep.admin_note || rep.adminNote || '',
     resolutionNote: rep.resolution_note || rep.resolutionNote || '',

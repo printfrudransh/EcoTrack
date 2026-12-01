@@ -6,8 +6,13 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "start": "node backend/src/server.js",
+    "render-build": "npm install --include=dev && npm --prefix backend install --omit=dev && npm run build",
     "lint": "oxlint",
     "preview": "vite preview"
+  },
+  "engines": {
+    "node": ">=20.19.0"
   },
   "dependencies": {
     "canvas-confetti": "^1.9.4",

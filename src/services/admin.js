@@ -3,7 +3,9 @@
  * Connects to /api/admin endpoints backed by MySQL
  */
 
-const API_BASE = '/api/admin';
+import { apiUrl } from '../config/api';
+
+const API_BASE = apiUrl('/api/admin');
 
 // Helper for GET requests with credentials
 async function getJson(endpoint, params = {}) {

@@ -6,8 +6,10 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Ensure upload directories exist
-const uploadBaseDir = path.resolve(__dirname, '../../uploads');
+// Ensure upload directories exist (supports optional UPLOAD_DIR for Render Persistent Disk)
+export const uploadBaseDir = process.env.UPLOAD_DIR
+  ? path.resolve(process.env.UPLOAD_DIR)
+  : path.resolve(__dirname, '../../uploads');
 const activitiesUploadDir = path.join(uploadBaseDir, 'activities');
 const reportsUploadDir = path.join(uploadBaseDir, 'reports');
 

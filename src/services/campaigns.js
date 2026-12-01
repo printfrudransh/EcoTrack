@@ -3,7 +3,9 @@
  * Communicates with backend MySQL Campaigns API endpoints
  */
 
-const API_BASE = '/api/campaigns';
+import { apiUrl } from '../config/api';
+
+const API_BASE = apiUrl('/api/campaigns');
 
 /**
  * Fetch all campus campaigns with live database participant counts

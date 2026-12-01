@@ -1,6 +1,7 @@
 import mysql from 'mysql2/promise';
 import dotenv from 'dotenv';
 import path from 'path';
+import fs from 'fs';
 import { fileURLToPath } from 'url';
 import bcrypt from 'bcryptjs';
 import { seedCampusAnalyticsData } from './seedAnalyticsData.js';
@@ -9,20 +10,53 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
+function resolveSslConfig(host) {
+  const isLocalHost = host === '127.0.0.1' || host === 'localhost';
+  const sslRequested =
+    process.env.DB_SSL === 'true' ||
+    (process.env.DB_SSL !== 'false' && !isLocalHost && Boolean(process.env.DB_SSL_CA));
+
+  if (!sslRequested) return undefined;
+
+  const ssl = {
+    minVersion: 'TLSv1.2',
+    rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false',
+  };
+
+  if (process.env.DB_SSL_CA) {
+    const caValue = process.env.DB_SSL_CA.trim();
+    ssl.ca = caValue.includes('BEGIN CERTIFICATE')
+      ? caValue.replace(/\\n/g, '\n')
+      : fs.readFileSync(path.resolve(caValue), 'utf8');
+  }
+
+  return ssl;
+}
+
+const host = process.env.DB_HOST || '127.0.0.1';
+const isLocalHost = host === '127.0.0.1' || host === 'localhost';
+
 const dbConfig = {
-  host: process.env.DB_HOST || '127.0.0.1',
+  host,
   port: parseInt(process.env.DB_PORT || '3306', 10),
   user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || '',
+  password: process.env.DB_PASSWORD ?? '',
   database: process.env.DB_NAME || 'ecotrack_db',
   waitForConnections: true,
-  connectionLimit: 10,
+  connectionLimit: parseInt(process.env.DB_CONNECTION_LIMIT || '10', 10),
   queueLimit: 0,
+  enableKeepAlive: true,
+  keepAliveInitialDelay: 0,
   charset: 'utf8mb4',
 };
 
-if (process.env.DB_SOCKET) {
+if (isLocalHost && process.env.DB_SOCKET) {
   dbConfig.socketPath = process.env.DB_SOCKET;
+}
+
+const sslConfig = resolveSslConfig(host);
+if (sslConfig) {
+  dbConfig.ssl = sslConfig;
 }
 
 export const pool = mysql.createPool(dbConfig);
@@ -31,9 +65,10 @@ export const pool = mysql.createPool(dbConfig);
  * Initialize database schema and seed default admin account
  */
 export async function initializeDatabase() {
+  let connection;
   try {
-    const connection = await pool.getConnection();
-    console.log(`[MySQL] Connected to '${dbConfig.database}' on ${dbConfig.host}:${dbConfig.port}`);
+    connection = await pool.getConnection();
+    console.log(`[MySQL] Connected to '${dbConfig.database}' on ${dbConfig.host}:${dbConfig.port} (SSL: ${dbConfig.ssl ? 'enabled' : 'disabled'})`);
 
     // Create or migrate users table to exact Phase 1 specification
     await connection.query(`
@@ -341,7 +376,10 @@ export async function initializeDatabase() {
     // Ensure columns exist if table was created previously
     try {
       await connection.query(`ALTER TABLE activity_point_rules MODIFY COLUMN reward_method ENUM('fixed', 'quantity_based', 'points_per_unit', 'tier_based', 'base_plus_quantity', 'custom_formula') DEFAULT 'fixed'`);
-      const [cols] = await connection.query(`SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='ecotrack_db' AND TABLE_NAME='activity_point_rules'`);
+      const [cols] = await connection.query(
+        `SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'activity_point_rules'`,
+        [dbConfig.database]
+      );
       const colNames = cols.map(c => c.COLUMN_NAME);
       if (!colNames.includes('base_points')) {
         await connection.query(`ALTER TABLE activity_point_rules ADD COLUMN base_points INT NOT NULL DEFAULT 0 AFTER fixed_points`);
@@ -670,8 +708,6 @@ export async function initializeDatabase() {
       `, tf);
     }
 
-    connection.release();
-
     // Campus analytics data seeding disabled to maintain clean production/evaluation state
     // await seedCampusAnalyticsData();
 
@@ -680,5 +716,7 @@ export async function initializeDatabase() {
   } catch (err) {
     console.error('[MySQL Error] Database initialization failed:', err.message);
     throw err;
+  } finally {
+    if (connection) connection.release();
   }
 }

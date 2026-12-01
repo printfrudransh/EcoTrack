@@ -52,6 +52,7 @@ import {
   updateUserStatusApi,
   updateUserDetailsApi,
 } from '../../services/adminUsers';
+import { resolveMediaUrl } from '../../config/api';
 
 export default function UserManagementView({ isDarkMode = false }) {
   // Statistics State
@@ -1992,7 +1993,7 @@ export default function UserManagementView({ isDarkMode = false }) {
                 {selectedActivityDetail.photo_url && (
                   <div className="rounded-2xl overflow-hidden border border-gray-200 dark:border-[#1E4336] max-h-56 bg-black/5">
                     <img
-                      src={selectedActivityDetail.photo_url}
+                      src={resolveMediaUrl(selectedActivityDetail.photo_url)}
                       alt="Activity proof"
                       className="w-full h-full object-cover"
                     />

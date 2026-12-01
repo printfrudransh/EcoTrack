@@ -32,6 +32,7 @@ import { fetchMyCampaignsApi } from '../services/campaigns';
 import campusHeaderImg from '../assets/campus-header.jpg';
 import CategoryActivityPicker from './CategoryActivityPicker';
 import ActivityFormPanel from './ActivityFormPanel';
+import { resolveMediaUrl } from '../config/api';
 
 function normalizeActivity(act) {
   const quantityStr = act.quantity !== null && act.quantity !== undefined && act.quantity !== ''
@@ -60,7 +61,7 @@ function normalizeActivity(act) {
     unit: act.unit || '',
     statement: act.statement || act.description || '',
     location: act.location || 'Campus',
-    photoUrl: act.photo_url || act.photoUrl || null,
+    photoUrl: resolveMediaUrl(act.photo_url || act.photoUrl || null),
     status: act.status || 'Pending',
     points: pointsVal > 0 ? `+${pointsVal}` : (act.status === 'Approved' ? `+${pointsVal}` : '—'),
     pointsAwarded: pointsVal,

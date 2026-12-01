@@ -3,7 +3,9 @@
  * Communicates with /api/admin/points
  */
 
-const API_BASE = '/api/admin/points';
+import { apiUrl } from '../config/api';
+
+const API_BASE = apiUrl('/api/admin/points');
 
 export async function fetchPointsOverviewApi() {
   const res = await fetch(`${API_BASE}/overview`, {

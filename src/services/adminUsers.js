@@ -3,7 +3,9 @@
  * Communicates with /api/admin/users
  */
 
-const API_BASE = '/api/admin/users';
+import { apiUrl } from '../config/api';
+
+const API_BASE = apiUrl('/api/admin/users');
 
 export async function fetchAdminUserStatsApi() {
   const res = await fetch(`${API_BASE}/stats`, {

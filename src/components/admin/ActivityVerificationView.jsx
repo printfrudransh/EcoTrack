@@ -41,6 +41,7 @@ import {
   fetchActivityHistoryApi,
 } from '../../services/activities';
 import { previewActivityPointsApi } from '../../services/adminPoints';
+import { resolveMediaUrl } from '../../config/api';
 
 // 5 EcoTrack Categories
 const CATEGORY_CONFIG = {
@@ -1013,11 +1014,11 @@ export default function ActivityVerificationView({ isDarkMode = false }) {
                       <td className="py-3.5 px-4">
                         {act.photo_url ? (
                           <button
-                            onClick={() => setExpandedImage(act.photo_url)}
+                            onClick={() => setExpandedImage(resolveMediaUrl(act.photo_url))}
                             className="relative group rounded-xl overflow-hidden border border-gray-200 dark:border-gray-700 w-11 h-9 flex items-center justify-center bg-gray-100 dark:bg-gray-800 cursor-pointer shadow-2xs"
                           >
                             <img
-                              src={act.photo_url}
+                              src={resolveMediaUrl(act.photo_url)}
                               alt="Evidence"
                               className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                             />
@@ -1276,11 +1277,11 @@ export default function ActivityVerificationView({ isDarkMode = false }) {
                   {activeDrawerActivity.photo_url ? (
                     <div className="space-y-2">
                       <div
-                        onClick={() => setExpandedImage(activeDrawerActivity.photo_url)}
+                        onClick={() => setExpandedImage(resolveMediaUrl(activeDrawerActivity.photo_url))}
                         className="rounded-xl overflow-hidden border border-gray-200 dark:border-[#1E4336] max-h-56 bg-black flex items-center justify-center cursor-pointer group relative"
                       >
                         <img
-                          src={activeDrawerActivity.photo_url}
+                          src={resolveMediaUrl(activeDrawerActivity.photo_url)}
                           alt="Activity Evidence"
                           className="w-full h-full object-cover group-hover:scale-102 transition-transform"
                         />

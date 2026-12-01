@@ -3,7 +3,9 @@
  * Communicates with authenticated backend Community Impact MySQL endpoints
  */
 
-const API_BASE = '/api/community';
+import { apiUrl } from '../config/api';
+
+const API_BASE = apiUrl('/api/community');
 
 /**
  * Fetch list of other students' public sustainability summaries

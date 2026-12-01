@@ -5,7 +5,9 @@
  * using secure session cookies and REST APIs.
  */
 
-const API_BASE = '/api/auth';
+import { apiUrl } from '../config/api';
+
+const API_BASE = apiUrl('/api/auth');
 const AUTH_STORAGE_KEY = 'ecotrack_auth_session_v2';
 
 
