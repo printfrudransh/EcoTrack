@@ -9,37 +9,106 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 
-const dbConfig = {
-  host: process.env.DB_HOST || '127.0.0.1',
-  port: parseInt(process.env.DB_PORT || '3306', 10),
-  user: process.env.DB_USER || 'root',
-  password: process.env.DB_PASSWORD || '',
-  database: process.env.DB_NAME || 'ecotrack_db',
-  waitForConnections: true,
-  connectionLimit: 10,
-  queueLimit: 0,
-  charset: 'utf8mb4',
-};
+/**
+ * Build mysql2 connection configuration supporting:
+ * 1) Explicit DB_* variables (local or custom MySQL)
+ * 2) Vercel TiDB Cloud integration variables (TIDB_HOST, TIDB_PORT, TIDB_USER, TIDB_PASSWORD, TIDB_DATABASE)
+ * 3) Connection URI via DATABASE_URL
+ */
+export function buildDbConfig() {
+  const forceLocal = process.env.DB_TARGET === 'local';
+  let host = process.env.DB_HOST || '127.0.0.1';
+  let port = parseInt(process.env.DB_PORT || '3306', 10);
+  let user = process.env.DB_USER || 'root';
+  let password = process.env.DB_PASSWORD ?? '';
+  let database = process.env.DB_NAME || 'ecotrack_db';
+  let urlRequestsSsl = false;
+  let usingCloudSource = false;
 
-if (process.env.DB_SOCKET) {
-  dbConfig.socketPath = process.env.DB_SOCKET;
-}
+  if (!forceLocal && process.env.TIDB_HOST) {
+    host = process.env.TIDB_HOST;
+    port = parseInt(process.env.TIDB_PORT || '4000', 10);
+    user = process.env.TIDB_USER || user;
+    password = process.env.TIDB_PASSWORD ?? password;
+    database = process.env.TIDB_DATABASE || database;
+    usingCloudSource = true;
+  } else if (!forceLocal && process.env.DATABASE_URL) {
+    try {
+      const parsed = new URL(process.env.DATABASE_URL);
+      if (parsed.hostname) host = parsed.hostname;
+      if (parsed.port) port = parseInt(parsed.port, 10);
+      if (parsed.username) user = decodeURIComponent(parsed.username);
+      if (parsed.password) password = decodeURIComponent(parsed.password);
+      if (parsed.pathname && parsed.pathname.length > 1) {
+        database = decodeURIComponent(parsed.pathname.slice(1));
+      }
+      const sslParam = parsed.searchParams.get('ssl') || parsed.searchParams.get('sslaccept') || parsed.searchParams.get('ssl-mode');
+      if (sslParam && sslParam !== 'false' && sslParam !== 'disabled') {
+        urlRequestsSsl = true;
+      }
+      usingCloudSource = true;
+    } catch (err) {
+      console.warn('[Database Config] Failed to parse DATABASE_URL, falling back to discrete env vars:', err.message);
+    }
+  }
 
-if (process.env.DB_SSL === 'true') {
-  dbConfig.ssl = {
-    rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false',
+  const isLocalHost = host === '127.0.0.1' || host === 'localhost';
+  const isTiDBHost = Boolean(!forceLocal && process.env.TIDB_HOST) || host.endsWith('.tidbcloud.com') || urlRequestsSsl;
+  const sslEnabled =
+    process.env.DB_SSL === 'true' ||
+    (process.env.DB_SSL !== 'false' && (isTiDBHost || (!isLocalHost && Boolean(process.env.VERCEL))));
+
+  const config = {
+    host,
+    port: Number.isFinite(port) ? port : (isTiDBHost ? 4000 : 3306),
+    user,
+    password,
+    database,
+    waitForConnections: true,
+    connectionLimit: process.env.VERCEL ? 5 : 10,
+    maxIdle: process.env.VERCEL ? 3 : 10,
+    idleTimeout: 60000,
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 0,
+    queueLimit: 0,
+    charset: 'utf8mb4',
   };
+
+  // Only use Unix socket when explicitly targeting local MySQL without TiDB/DATABASE_URL
+  if (isLocalHost && !usingCloudSource && process.env.DB_SOCKET) {
+    config.socketPath = process.env.DB_SOCKET;
+  }
+
+  if (sslEnabled) {
+    config.ssl = {
+      minVersion: 'TLSv1.2',
+      rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false',
+    };
+  }
+
+  return config;
 }
+
+const dbConfig = buildDbConfig();
+
+export const dbConnectionMeta = {
+  host: dbConfig.host,
+  port: dbConfig.port,
+  database: dbConfig.database,
+  sslEnabled: Boolean(dbConfig.ssl),
+  isTiDB: Boolean(process.env.TIDB_HOST) || dbConfig.host.endsWith('.tidbcloud.com'),
+};
 
 export const pool = mysql.createPool(dbConfig);
 
 /**
- * Initialize database schema and seed default admin account
+ * Initialize database schema and seed default admin account (idempotent & non-destructive)
  */
 export async function initializeDatabase() {
+  let connection;
   try {
-    const connection = await pool.getConnection();
-    console.log(`[MySQL] Connected to '${dbConfig.database}' on ${dbConfig.host}:${dbConfig.port}`);
+    connection = await pool.getConnection();
+    console.log(`[MySQL] Connected to '${dbConfig.database}' on ${dbConfig.host}:${dbConfig.port} (TLS: ${dbConfig.ssl ? 'enabled' : 'disabled'})`);
 
     // Create or migrate users table to exact Phase 1 specification
     await connection.query(`
@@ -120,8 +189,11 @@ export async function initializeDatabase() {
     if (!actColNames.includes('waste_activity_type')) {
       await connection.query(`ALTER TABLE activities ADD COLUMN waste_activity_type VARCHAR(100) DEFAULT NULL`);
     }
-    // Update activities.status enum to include Flagged and Correction Requested
-    await connection.query(`ALTER TABLE activities MODIFY COLUMN status ENUM('Pending', 'Under Review', 'Approved', 'Rejected', 'Flagged', 'Correction Requested') DEFAULT 'Pending'`);
+    // Update activities.status enum only if missing expected values (avoids redundant DDL on TiDB)
+    const statusCol = actCols.find((c) => c.Field === 'status');
+    if (statusCol && !String(statusCol.Type || '').includes("'Correction Requested'")) {
+      await connection.query(`ALTER TABLE activities MODIFY COLUMN status ENUM('Pending', 'Under Review', 'Approved', 'Rejected', 'Flagged', 'Correction Requested') DEFAULT 'Pending'`);
+    }
 
 
     // 3. Activity Status History Table
@@ -346,12 +418,15 @@ export async function initializeDatabase() {
 
     // Ensure columns exist if table was created previously
     try {
-      await connection.query(`ALTER TABLE activity_point_rules MODIFY COLUMN reward_method ENUM('fixed', 'quantity_based', 'points_per_unit', 'tier_based', 'base_plus_quantity', 'custom_formula') DEFAULT 'fixed'`);
       const [cols] = await connection.query(
-        `SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'activity_point_rules'`,
+        `SELECT COLUMN_NAME, COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'activity_point_rules'`,
         [dbConfig.database]
       );
       const colNames = cols.map(c => c.COLUMN_NAME);
+      const rewardMethodCol = cols.find((c) => c.COLUMN_NAME === 'reward_method');
+      if (rewardMethodCol && !String(rewardMethodCol.COLUMN_TYPE || '').includes("'custom_formula'")) {
+        await connection.query(`ALTER TABLE activity_point_rules MODIFY COLUMN reward_method ENUM('fixed', 'quantity_based', 'points_per_unit', 'tier_based', 'base_plus_quantity', 'custom_formula') DEFAULT 'fixed'`);
+      }
       if (!colNames.includes('base_points')) {
         await connection.query(`ALTER TABLE activity_point_rules ADD COLUMN base_points INT NOT NULL DEFAULT 0 AFTER fixed_points`);
       }
@@ -642,7 +717,20 @@ export async function initializeDatabase() {
     if (!eiColNames.includes('emission_factor_g_per_km')) {
       await connection.query(`ALTER TABLE environmental_impacts ADD COLUMN emission_factor_g_per_km DECIMAL(10, 2) DEFAULT NULL`);
     }
-    await connection.query(`ALTER TABLE environmental_impacts MODIFY COLUMN impact_type ENUM('co2_avoided', 'electricity_saved', 'water_conserved', 'waste_recycled', 'trees_planted', 'distance_travelled') NOT NULL`);
+    const impactTypeCol = eiCols.find((c) => c.Field === 'impact_type');
+    if (impactTypeCol && !String(impactTypeCol.Type || '').includes("'distance_travelled'")) {
+      await connection.query(`ALTER TABLE environmental_impacts MODIFY COLUMN impact_type ENUM('co2_avoided', 'electricity_saved', 'water_conserved', 'waste_recycled', 'trees_planted', 'distance_travelled') NOT NULL`);
+    }
+
+    // 18. Express Session Storage Table (for persistent sessions across Vercel serverless invocations)
+    await connection.query(`
+      CREATE TABLE IF NOT EXISTS sessions (
+        sid VARCHAR(128) NOT NULL PRIMARY KEY,
+        expires INT UNSIGNED NOT NULL,
+        sess MEDIUMTEXT NOT NULL,
+        INDEX idx_sessions_expires (expires)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+    `);
 
     // Seed default official factors if table is empty
     const [factorCount] = await connection.query(`SELECT COUNT(*) as count FROM environmental_factors`);
@@ -679,8 +767,6 @@ export async function initializeDatabase() {
       `, tf);
     }
 
-    connection.release();
-
     // Campus analytics data seeding disabled to maintain clean production/evaluation state
     // await seedCampusAnalyticsData();
 
@@ -689,5 +775,7 @@ export async function initializeDatabase() {
   } catch (err) {
     console.error('[MySQL Error] Database initialization failed:', err.message);
     throw err;
+  } finally {
+    if (connection) connection.release();
   }
 }
